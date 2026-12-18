@@ -31,6 +31,23 @@ Callers authenticate with `Authorization: Bearer <token>`; the bot presents a se
 
 A card has a title, requester lines (each marked verified, client-asserted or claimed), sections tagged `computed`, `ratified` or `fresh`, and for an ask, a why of one or more parts and up to five buttons.
 
+### How a card looks
+
+| Part | Shown as | Who controls it |
+|---|---|---|
+| Title and `via <caller>` | bold first line | caller writes the title; plain text only |
+| Requester lines | one line of small print, each part marked *verified*, *client says* or *unverified* | caller supplies, bot marks |
+| `computed` sections | verbatim in a code block, under a bold title | caller, character for character |
+| `ratified` and `fresh` text | prose behind a quote bar, under a label the bot writes: *approved earlier* or *agent-written* | caller; Discord markdown allowed |
+| Footer | an embed: status in bold, expiry, hash prefix, who tapped and when, detail; coloured edge | bot; the caller picks the status text and the colour |
+| Buttons | green first, red second, the rest after | caller chooses labels and colours, bot orders them |
+
+Text behind a quote bar can use bold, italics, lists and code spans. It cannot leave the quote: every line gets the bar, and code fences, headings, nested quotes and masked links are neutralised. So anything on a card that is neither in a code block nor behind a bar was written by the bot.
+
+The footer colour is the caller's `tone`: `pending` (amber), `good` (green), `bad` (red), `warn` (orange) or `neutral` (grey). An ask starts as `pending`. A tap the bot could not deliver is `warn`. Everything else is whatever the caller answers, because a status is free text and only the caller knows whether "resumed" is good news.
+
+Buttons are reordered so the approving button and the refusing button are in the same place on every card, whatever order the caller sent. Within a colour the caller's order is kept.
+
 ## Layout
 
 ```
@@ -56,7 +73,8 @@ These are mine and cheap to change now. The first two are listed as open in Noti
 - **Card overflow:** agent-written text moves to a thread first, then ratified text. If the computed content alone is over Discord's 2,000 characters, the bot refuses the card with a 422. It does not continue computed content in the thread.
 - **Taps reach the caller by HTTP callback** to a `tap_url` in the bot's config. The alternative is the caller polling the bot, which would need the bot to hold state.
 - **The card body is message content; the footer is an embed.** Status changes replace only the embed, so the bot can update a card without knowing what was on it. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.
-- **Statuses are free text from the caller**, not an enum. belt and the gate have different ones.
+- **Statuses are free text from the caller**, not an enum. belt and the gate have different ones. The footer colour is a separate field with five fixed values.
+- **Markdown in ratified and agent-written text** is allowed, contained as described above. The design pages do not say either way; the alternative is to show it all as literal text.
 - **Hash prefix:** 12 characters travel in the button, 8 are shown on the card (the sketches show 4).
 - **Unknown credentials:** rejected with a 401, and the notice in the fallback channel is limited to one a minute.
 - **A channel with no approvers listed has none.** A caller with no `tap_url` can post notices and cannot ask.

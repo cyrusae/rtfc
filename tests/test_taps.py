@@ -87,3 +87,14 @@ def test_if_the_caller_is_down_the_card_says_so_and_keeps_its_buttons(config) ->
 def test_a_malformed_answer_counts_as_not_delivered(config) -> None:
     edit = forward(config, lambda request: httpx.Response(200, json={"ok": True}))
     assert "tap not delivered" in edit.footer and edit.buttons is None
+
+
+def test_an_undelivered_tap_is_shown_as_a_warning_and_a_delivered_one_as_the_caller_says(
+    config,
+) -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    assert forward(config, down).tone == "warn"
+    answer = {"status": "approved", "tone": "good", "buttons": []}
+    assert forward(config, lambda request: httpx.Response(200, json=answer)).tone == "good"

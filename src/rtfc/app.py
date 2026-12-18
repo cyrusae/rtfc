@@ -129,6 +129,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 footer=render_footer(
                     status, hash_prefix(card.content_hash), expires_at=card.expires_at
                 ),
+                tone="pending" if kind == "ask" else card.tone,
                 buttons=button_specs(who.name, card.request_id, card.content_hash, buttons),
                 overflow=rendered.overflow,
             )
@@ -190,6 +191,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                     detail=update.detail,
                     expires_at=update.expires_at,
                 ),
+                tone=update.tone,
                 buttons=None
                 if update.buttons is None
                 else button_specs(who.name, update.request_id, update.content_hash, update.buttons),

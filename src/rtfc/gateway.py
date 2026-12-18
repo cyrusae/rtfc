@@ -51,8 +51,17 @@ def _owner_mark(caller: str, request_id: str = "") -> str:
     return f"{caller} · {request_id}"
 
 
-def _embed(footer: str, owner_mark: str) -> discord.Embed:
-    return discord.Embed(description=footer).set_footer(text=owner_mark)
+_COLOUR = {
+    "pending": 0xF0B232,  # amber: waiting on a tap
+    "good": 0x23A55A,
+    "bad": 0xF23F43,
+    "warn": 0xE67E22,
+    "neutral": 0x80848E,
+}
+
+
+def _embed(footer: str, owner_mark: str, tone: str) -> discord.Embed:
+    return discord.Embed(description=footer, colour=_COLOUR[tone]).set_footer(text=owner_mark)
 
 
 class Gateway(discord.Client):
@@ -82,13 +91,14 @@ class Gateway(discord.Client):
         request_id: str,
         content: str,
         footer: str,
+        tone: str,
         buttons: list[ButtonSpec],
         overflow: list[str],
     ) -> Posted:
         channel = self.get_partial_messageable(channel_id)
         kwargs = {"view": view} if (view := _view(buttons)) else {}
         message = await channel.send(
-            content=content, embed=_embed(footer, _owner_mark(caller, request_id)), **kwargs
+            content=content, embed=_embed(footer, _owner_mark(caller, request_id), tone), **kwargs
         )
         thread_id = None
         if overflow:
@@ -111,11 +121,12 @@ class Gateway(discord.Client):
         *,
         caller: str,
         footer: str,
+        tone: str,
         buttons: list[ButtonSpec] | None,
     ) -> None:
         message, mark = await self._own_card(channel_id, message_id, caller)
         kwargs = {} if buttons is None else {"view": _view(buttons)}
-        await message.edit(embed=_embed(footer, mark), **kwargs)
+        await message.edit(embed=_embed(footer, mark, tone), **kwargs)
 
     async def append_thread(
         self, channel_id: int, message_id: int, *, caller: str, messages: list[str]
@@ -202,4 +213,6 @@ class Gateway(discord.Client):
             else _owner_mark(checked.caller.name, checked.ref.request_id)
         )
         kwargs = {} if result.buttons is None else {"view": _view(result.buttons)}
-        await interaction.edit_original_response(embed=_embed(result.footer, mark), **kwargs)
+        await interaction.edit_original_response(
+            embed=_embed(result.footer, mark, result.tone), **kwargs
+        )

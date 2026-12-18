@@ -42,6 +42,7 @@ class AcceptedTap:
 class FooterEdit:
     footer: str
     buttons: list[ButtonSpec] | None  # None keeps the buttons as they are
+    tone: str
 
 
 def check_tap(
@@ -149,7 +150,7 @@ async def forward_tap(
             detail=f"⚠ {user_name}'s tap did not reach `{caller.name}`. Nothing has changed; "
             "tapping again is safe.",
         )
-        return FooterEdit(footer, None)
+        return FooterEdit(footer, None, "warn")
 
     footer = render_footer(
         outcome.status,
@@ -165,4 +166,4 @@ async def forward_tap(
         # hash_prefix is already a prefix, so re-encoding it is a no-op.
         else button_specs(caller.name, ref.request_id, ref.hash_prefix, outcome.buttons)
     )
-    return FooterEdit(footer, buttons)
+    return FooterEdit(footer, buttons, outcome.tone)

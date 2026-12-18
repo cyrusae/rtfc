@@ -93,10 +93,42 @@ def test_thread_post_is_labelled_and_ordered_like_a_card(client, messenger) -> N
     (added,) = messenger.threads
     assert (added["message_id"], added["caller"]) == (7001, "belt")
     first, second = added["messages"]
-    assert "Lot 7" in first and "[agent-written]" not in first
-    assert "[agent-written]\nI think" in second
+    assert first == "**Lot 7**\n```\n$0.04, 12 requests\n```"
+    assert second == "*agent-written*\n> I think the provider is recovering."
 
 
 def test_thread_post_needs_at_least_one_section(client) -> None:
     post = {"channel_id": str(BELT_CHANNEL), "sections": []}
     assert client.post("/v1/messages/7001/thread", json=post, headers=BELT).status_code == 422
+
+
+def test_buttons_are_green_then_red_then_the_rest_whatever_the_caller_sent(
+    client, messenger, ask
+) -> None:
+    ask["buttons"] = [
+        {"action": "keep", "label": "Keep paused"},
+        {"action": "freeze", "label": "Deny and freeze", "style": "danger"},
+        {"action": "more", "label": "Details", "style": "primary"},
+        {"action": "deny", "label": "Deny", "style": "danger"},
+        {"action": "go", "label": "Approve once", "style": "success"},
+    ]
+    client.post("/v1/asks", json=ask, headers=BELT)
+    labels = [button.label for button in messenger.posts[-1]["buttons"]]
+    # Within a colour the caller's order is kept.
+    assert labels == ["Approve once", "Deny and freeze", "Deny", "Keep paused", "Details"]
+
+
+def test_footer_colour_is_pending_for_an_ask_and_the_callers_choice_after(
+    client, messenger, ask
+) -> None:
+    client.post("/v1/asks", json=ask, headers=BELT)
+    assert messenger.posts[-1]["tone"] == "pending"
+    update = {
+        "channel_id": str(BELT_CHANNEL),
+        "request_id": "req-42",
+        "content_hash": ask["content_hash"],
+        "status": "cancelled",
+        "tone": "bad",
+    }
+    client.put("/v1/messages/7001/status", json=update, headers=BELT)
+    assert messenger.edits[-1]["tone"] == "bad"

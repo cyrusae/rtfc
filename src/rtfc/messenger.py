@@ -21,10 +21,16 @@ class ButtonSpec:
 def button_specs(
     caller: str, request_id: str, content_hash: str, buttons: list[Button]
 ) -> list[ButtonSpec]:
+    """Buttons in the order they are shown: green first, red second, the rest
+    after, whatever order the caller sent. The approve and the refuse button are
+    then in the same place on every card, which is what stops a habitual mis-tap."""
     return [
         ButtonSpec(encode(caller, request_id, content_hash, b.action), b.label, b.style)
-        for b in buttons
+        for b in sorted(buttons, key=lambda b: _POSITION.get(b.style, 2))
     ]
+
+
+_POSITION = {"success": 0, "danger": 1}
 
 
 class MessageNotFound(LookupError):
@@ -42,6 +48,7 @@ class Messenger(Protocol):
         request_id: str,
         content: str,
         footer: str,
+        tone: str,
         buttons: list[ButtonSpec],
         overflow: list[str],
     ) -> Posted: ...
@@ -53,6 +60,7 @@ class Messenger(Protocol):
         *,
         caller: str,
         footer: str,
+        tone: str,
         buttons: list[ButtonSpec] | None,
     ) -> None:
         """Replace the footer. buttons=None keeps them; an empty list removes them.

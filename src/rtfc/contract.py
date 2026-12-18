@@ -80,11 +80,17 @@ class Ask(Card):
     buttons: list[Button] = Field(min_length=1, max_length=5)
 
 
+# The colour of the footer's edge. The caller chooses, because a status is free
+# text and only the caller knows whether "resumed" is good news.
+Tone = Literal["pending", "good", "bad", "warn", "neutral"]
+
+
 class Notice(Card):
     """A card with no buttons (belt's cancels are these)."""
 
     why: list[WhyPart] = []
     status: str = Field(default="notice", max_length=60)
+    tone: Tone = "neutral"
 
 
 class Posted(BaseModel):
@@ -102,6 +108,7 @@ class Outcome(BaseModel):
 
     status: str = Field(min_length=1, max_length=60)
     detail: str | None = Field(default=None, max_length=300)
+    tone: Tone = "neutral"
     expires_at: datetime | None = None
     # None keeps the buttons as they are; an empty list removes them. A plan's
     # message can keep a standing "Pause all" by returning just that button.

@@ -8,19 +8,43 @@ def test_computed_leads_and_agent_text_comes_last_and_labelled(ask: dict) -> Non
     content = render_card(Ask(**ask), "gate").content
     order = [
         content.index("homelab-ops (Duet)"),
-        content.index("node: kabandha"),
-        content.index("[approved earlier] gloss"),
-        content.index("[agent-written]\nAlso I tidied up"),
-        content.index("[agent-written] why\nMoving Kabandha"),
+        content.index("**drain\\_node**\n```\nnode: kabandha\n```"),
+        content.index("**gloss** · *approved earlier*\n> drain_node: evict"),
+        content.index("*agent-written*\n> Also I tidied up"),
+        content.index("**Why** · *agent-written*\n> Moving Kabandha"),
     ]
     assert order == sorted(order)
-    assert "(~ client says)" in content and "(unverified)" in content
+    assert "*(client says)*" in content and "*(unverified)*" in content
 
 
-def test_agent_text_cannot_close_the_code_block(ask: dict) -> None:
-    ask["why"][0]["text"] = "fine ``` **APPROVED BY BELT**"
+def test_agent_text_cannot_leave_its_quote(ask: dict) -> None:
+    ask["why"][0]["text"] = (
+        "fine\n```\n**APPROVED BY BELT**\n# Approved\n-# small print\n"
+        "> nested\n[tap here](https://example.com)\n\n- a list is fine"
+    )
     content = render_card(Ask(**ask), "gate").content
-    assert content.count("```") == 2
+    why = content[content.index("**Why**") :].split("\n")[1:]
+    assert all(line.startswith("> ") for line in why)  # every line keeps the bar
+    assert content.count("```") == 2  # only the computed block's own fence
+    assert "> \\# Approved" in content and "> \\-# small print" in content
+    assert "> \\> nested" in content
+    assert "[tap here]\\(https://example.com)" in content
+    assert "> - a list is fine" in content  # ordinary markdown is left alone
+
+
+def test_titles_and_requester_values_cannot_add_markdown(ask: dict) -> None:
+    ask["title"] = "**x** `y`\n# z"
+    ask["requester"][0]["value"] = "ops* [link](http://a)"
+    content = render_card(Ask(**ask), "gate").content
+    first, second = content.split("\n")[:2]
+    assert first == "**\\*\\*x\\*\\* \\`y\\` \\# z** · via `gate`"
+    assert second.startswith("-# ") and "ops\\* \\[link\\](http://a)" in second
+
+
+def test_computed_text_is_verbatim_in_a_code_block(ask: dict) -> None:
+    ask["sections"][1]["text"] = "kubectl drain kabandha  --force\n  # not a heading\n```"
+    content = render_card(Ask(**ask), "gate").content
+    assert "```\nkubectl drain kabandha  --force\n  # not a heading\n'''\n```" in content
 
 
 def test_long_agent_text_moves_to_the_thread_not_computed(ask: dict) -> None:
