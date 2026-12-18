@@ -1,0 +1,62 @@
+# Alerts from rtfc's own OTLP metrics (README.md, "Telemetry").
+# Not applied by Skaffold: a dev copy coming and going should not page anyone.
+# When rtfc launches on Flux this file moves to cyrusae/infra apps/rtfc/, as
+# xteiro's did. The release label is what kube-prometheus-stack's ruleSelector
+# matches; the environment filter keeps Skaffold runs out of it.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: rtfc
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: homelab.rtfc
+      rules:
+        - alert: RtfcGatewayDisconnected
+          expr: max(rtfc_gateway_connected{job="rtfc",deployment_environment_name="prod"}) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: The approval bot has been disconnected from Discord for 5 minutes
+            description: >-
+              rtfc is running but its Discord gateway connection is down, so
+              approval cards cannot be posted and taps are not received.
+              Anything waiting on an approval stays waiting. Check the pod log
+              and Discord's status page.
+        - alert: RtfcNotReporting
+          # Covers "not running" and "telemetry not reaching Prometheus".
+          expr: absent(rtfc_gateway_connected{job="rtfc",deployment_environment_name="prod"})
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: The approval bot has reported nothing for 15 minutes
+            description: >-
+              Either rtfc is down or its metrics are not reaching Prometheus.
+              While it is down, belt and the homelab gate cannot ask for
+              approval.
+        - alert: RtfcTapsNotDelivered
+          expr: >-
+            sum by (caller) (increase(rtfc_taps_total{job="rtfc",deployment_environment_name="prod",outcome="not_delivered"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: A tap on an approval card did not reach {{ $labels.caller }}
+            description: >-
+              You tapped a button and rtfc could not deliver it to
+              {{ $labels.caller }}, so nothing was approved or denied. The card
+              says so, and tapping again is safe once {{ $labels.caller }} is
+              back.
+        - alert: RtfcUnknownCredential
+          expr: >-
+            increase(rtfc_auth_rejected_total{job="rtfc",deployment_environment_name="prod"}[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Something called the approval bot with an unknown credential
+            description: >-
+              rtfc rejected {{ $value | humanize }} requests in 15 minutes. It
+              also posts a notice in the fallback channel. Usually a caller
+              whose token was rotated on one side only.

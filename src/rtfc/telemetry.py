@@ -168,3 +168,5 @@ def setup_logging() -> None:
         logger = logging.getLogger(name)
         logger.handlers = []
         logger.propagate = True
+    # One info line per outgoing request; the forward span already records it.
+    logging.getLogger("httpx2").setLevel(logging.WARNING)

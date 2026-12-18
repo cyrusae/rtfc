@@ -40,6 +40,7 @@ src/rtfc/
   render.py     card body and footer; provenance ordering; overflow to a thread
   taps.py       is this tap allowed, forward it, turn the answer into a footer
   messenger.py  the interface the API uses to reach Discord
+  telemetry.py  every OpenTelemetry call: spans, metrics, JSON logs
   gateway.py    discord.py implementation of that interface, and the tap listener
   app.py        FastAPI app; starts the gateway alongside it
 config.example.toml
@@ -59,6 +60,36 @@ These are mine and cheap to change now. The first two are listed as open in Noti
 - **Unknown credentials:** rejected with a 401, and the notice in the fallback channel is limited to one a minute.
 - **A channel with no approvers listed has none.** A caller with no `tap_url` can post notices and cannot ask.
 - **Not built:** bundling a burst of requests into one message (belt's fatigue mitigation), and the grant card that updates a running total. Both can be done by the caller with the calls above; whether the bot should help is undecided.
+
+## Telemetry
+
+rtfc follows the cluster's telemetry contract (Notion, "Telemetry plan: OTel from day one on Flux"; cyrusae/infra `apps/xteiro` is the worked example). The image starts under `opentelemetry-instrument`, so traces and metrics go by OTLP to Alloy and on to Tempo and Prometheus. Logs are JSON on stdout with `level`, `trace_id` and `span_id`, which Alloy already tails into Loki; they are not sent over OTLP as well. All OTel calls live in `src/rtfc/telemetry.py`. Outside the container only `opentelemetry-api` is installed and every call is a no-op.
+
+Card text never goes on a span, a metric or a log line. Spans carry the caller, request ID, hash prefix, action and Discord user ID. Metrics carry only the caller name, the card kind and an outcome.
+
+### What it emits
+
+- **Request spans** for callers' requests, named by route (`POST /v1/asks`), with `rtfc.caller`, `rtfc.kind`, `rtfc.request_id`, `rtfc.hash_prefix` and `rtfc.message_id`. A `traceparent` header from the caller is continued, so belt's "ask for approval" span is the parent. `/healthz` and `/readyz` get no spans.
+- **`rtfc.tap`**, one trace per button press, from the tap to the card's edit, with the action and what became of it. Its child **`rtfc.tap.forward`** is the POST to the caller's `tap_url`; it sends `traceparent`, so the caller's handling of the tap nests under it. This one is written by hand because there is no instrumentation for httpx2.
+- **Zero-code spans** for discord.py's calls to Discord's REST API (aiohttp).
+- **Metrics** (names as Prometheus shows them; `job="rtfc"`):
+  - `rtfc_gateway_connected`, 1 or 0
+  - `rtfc_cards_posted_total` by caller, kind (ask, notice) and outcome (posted, too_long, discord_error)
+  - `rtfc_taps_total` by caller and outcome (delivered, not_delivered, refused_not_approver, refused_wrong_channel, refused_unknown_caller, refused_foreign)
+  - `rtfc_tap_forward_duration_seconds` by caller and outcome
+  - `rtfc_status_updates_total` by caller and outcome (updated, not_found, discord_error)
+  - `rtfc_auth_rejected_total`
+  - `http_server_request_duration_seconds` by method, route and status, from the FastAPI instrumentation
+
+A tap's trace and the ask's trace are separate, because the bot keeps no per-request state to join them with. Both carry `rtfc.request_id`, and the caller, which does keep state, can link them.
+
+### Alerts
+
+`k8s/prometheusrule.yaml` has four: the gateway disconnected for 5 minutes, nothing reported for 15 minutes, a tap that did not reach its caller, and a request with an unknown credential. They filter on `deployment.environment.name=prod`, and Skaffold does not apply the file; it moves to cyrusae/infra with the Flux launch.
+
+### Not checked yet
+
+Verified locally by running the app under `opentelemetry-instrument` with console exporters and a fake Discord layer. With the homelab offline, nothing has been sent to Alloy, the image has not been built with the new entrypoint, and the Prometheus names above are the expected translation, not names read back from Prometheus. The aiohttp spans for Discord calls need a real gateway connection to see.
 
 ## Development
 
@@ -80,10 +111,17 @@ uv run uvicorn rtfc.app:create_app --factory --port 8000
 curl localhost:8000/readyz   # ok once the gateway is connected
 ```
 
+That run emits no telemetry. To see spans and metrics on the terminal, install the extra and start it the way the image does:
+
+```sh
+OTEL_SERVICE_NAME=rtfc OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=console OTEL_LOGS_EXPORTER=none \
+  uv run --extra otel opentelemetry-instrument uvicorn rtfc.app:create_app --factory --port 8000
+```
+
 On the cluster, `skaffold dev` works as in belt (same builder and registry; see belt's README for the one-time setup). Before the first run, put real IDs in `k8s/config.yaml` and create the `rtfc-secrets` Secret as shown in `k8s/secret.example.yaml`. Run one replica only: two gateway connections would each handle every tap.
 
 ## Next
 
-1. Run `gateway.py` against a test channel: post an ask, tap it with an echo server as the caller, restart the bot and tap an old card.
+1. Run `gateway.py` against a test channel: post an ask, tap it with an echo server as the caller, restart the bot and tap an old card. With the homelab back, look at one of those traces in Grafana, which is the last item of the telemetry plan's definition of done.
 2. The gate page's second experiment, `request_noop(note)`, exercises this whole contract with nothing at stake and would be the first real caller.
 3. belt's side: the `/approvals/taps` endpoint and a small client for the three calls.
