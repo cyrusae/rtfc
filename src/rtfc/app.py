@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import config as config_module
+from . import telemetry
 from .config import Caller, Config
 from .contract import Ask, Card, Notice, Posted, StatusUpdate
 from .custom_id import hash_prefix
@@ -35,6 +36,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        telemetry.setup_logging()
         app.state.config = config or config_module.load(os.environ["RTFC_CONFIG"])
         gateway_task = None
         async with httpx.AsyncClient() as http:
@@ -46,6 +48,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 gateway = Gateway(app.state.config, http)
                 gateway_task = asyncio.create_task(gateway.start(os.environ["DISCORD_TOKEN"]))
                 app.state.messenger = gateway
+            telemetry.watch_gateway(app.state.messenger.ready)
             try:
                 yield
             finally:
@@ -64,6 +67,9 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
         cfg: Config = request.app.state.config
         found = cfg.caller_for_token(credentials.credentials) if credentials else None
         if found is None:
+            telemetry.AUTH_REJECTED.add(1)
+            telemetry.fail("unknown credential")
+            log.warning("rejected a request to %s: unknown credential", request.url.path)
             # An unknown credential is rejected, and the fallback channel gets a plain
             # notice with no buttons. Throttled so a retry loop cannot flood the channel.
             now = time.monotonic()
@@ -79,28 +85,48 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 except Exception:
                     log.exception("could not post the unknown-credential notice")
             raise HTTPException(401, "unknown credential")
+        telemetry.annotate(caller=found.name)
         return found
 
     AuthedCaller = Annotated[Caller, Depends(caller)]
 
     async def post_card(request: Request, who: Caller, card: Card, status: str) -> Posted:
         cfg: Config = request.app.state.config
+        kind = "ask" if isinstance(card, Ask) else "notice"
+        telemetry.annotate(
+            kind=kind, request_id=card.request_id, hash_prefix=hash_prefix(card.content_hash)
+        )
+
+        def count(outcome: str) -> None:
+            telemetry.CARDS.add(1, {"caller": who.name, "kind": kind, "outcome": outcome})
+
         try:
             rendered = render_card(card, who.name)
         except CardTooLong as error:
+            count("too_long")
             raise HTTPException(422, str(error)) from error
         buttons = getattr(card, "buttons", [])
-        return await request.app.state.messenger.post(
-            cfg.channel_for(who),
-            caller=who.name,
-            request_id=card.request_id,
-            content=rendered.content,
-            footer=render_footer(
-                status, hash_prefix(card.content_hash), expires_at=card.expires_at
-            ),
-            buttons=button_specs(who.name, card.request_id, card.content_hash, buttons),
-            overflow=rendered.overflow,
+        try:
+            posted = await request.app.state.messenger.post(
+                cfg.channel_for(who),
+                caller=who.name,
+                request_id=card.request_id,
+                content=rendered.content,
+                footer=render_footer(
+                    status, hash_prefix(card.content_hash), expires_at=card.expires_at
+                ),
+                buttons=button_specs(who.name, card.request_id, card.content_hash, buttons),
+                overflow=rendered.overflow,
+            )
+        except Exception:
+            count("discord_error")
+            raise
+        count("posted")
+        telemetry.annotate(message_id=posted.message_id, overflowed=bool(rendered.overflow))
+        log.info(
+            "posted %s %s/%s as message %s", kind, who.name, card.request_id, posted.message_id
         )
+        return posted
 
     @app.post("/v1/asks", status_code=201)
     async def post_ask(request: Request, who: AuthedCaller, ask: Ask) -> Posted:
@@ -120,6 +146,13 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
     ) -> Response:
         """Change a card's footer for a reason other than a tap: superseded,
         cancelled, expired. A caller can only edit its own cards."""
+        telemetry.annotate(
+            request_id=update.request_id, message_id=str(message_id), status=update.status
+        )
+
+        def count(outcome: str) -> None:
+            telemetry.STATUS_UPDATES.add(1, {"caller": who.name, "outcome": outcome})
+
         try:
             await request.app.state.messenger.edit(
                 int(update.channel_id),
@@ -136,7 +169,12 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 else button_specs(who.name, update.request_id, update.content_hash, update.buttons),
             )
         except MessageNotFound as error:
+            count("not_found")
             raise HTTPException(404, "no such card for this caller") from error
+        except Exception:
+            count("discord_error")
+            raise
+        count("updated")
         return Response(status_code=204)
 
     @app.get("/healthz")

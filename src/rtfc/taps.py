@@ -12,6 +12,7 @@ from datetime import datetime
 import httpx2 as httpx
 from pydantic import ValidationError
 
+from . import telemetry
 from .config import Caller, Config
 from .contract import Outcome, Tap
 from .custom_id import ButtonRef, decode
@@ -28,6 +29,7 @@ class Refusal:
     """Shown only to the person who tapped. The card does not change."""
 
     message: str
+    reason: str  # for telemetry: foreign, unknown_caller, wrong_channel, not_approver
 
 
 @dataclass(frozen=True)
@@ -45,16 +47,41 @@ class FooterEdit:
 def check_tap(
     config: Config, custom_id: str, channel_id: int, user_id: int
 ) -> AcceptedTap | Refusal:
+    checked = _check(config, custom_id, channel_id, user_id)
+    if isinstance(checked, Refusal):
+        # A refused tap by a non-approver is worth seeing: someone tried.
+        log.warning(
+            "tap refused (%s) from user %s in channel %s", checked.reason, user_id, channel_id
+        )
+        telemetry.annotate(outcome=f"refused_{checked.reason}")
+        ref = decode(custom_id)
+        # Only configured caller names become a label; anything else is "unknown".
+        known = ref is not None and ref.caller in config.callers
+        telemetry.TAPS.add(
+            1,
+            {"caller": ref.caller if known else "unknown", "outcome": f"refused_{checked.reason}"},
+        )
+    else:
+        telemetry.annotate(
+            caller=checked.caller.name,
+            request_id=checked.ref.request_id,
+            hash_prefix=checked.ref.hash_prefix,
+            action=checked.ref.action,
+        )
+    return checked
+
+
+def _check(config: Config, custom_id: str, channel_id: int, user_id: int) -> AcceptedTap | Refusal:
     ref = decode(custom_id)
     if ref is None:
-        return Refusal("This button is not one of mine.")
+        return Refusal("This button is not one of mine.", "foreign")
     caller = config.callers.get(ref.caller)
     if caller is None or caller.tap_url is None:
-        return Refusal(f"`{ref.caller}` is not set up to receive taps.")
+        return Refusal(f"`{ref.caller}` is not set up to receive taps.", "unknown_caller")
     if channel_id != config.channel_for(caller):
-        return Refusal(f"This is not the channel `{caller.name}` is linked to.")
+        return Refusal(f"This is not the channel `{caller.name}` is linked to.", "wrong_channel")
     if not config.may_approve(channel_id, user_id):
-        return Refusal("You are not an approver in this channel.")
+        return Refusal("You are not an approver in this channel.", "not_approver")
     return AcceptedTap(caller, ref)
 
 
@@ -80,18 +107,27 @@ async def forward_tap(
         channel_id=str(channel_id),
         message_id=str(message_id),
     )
-    try:
-        response = await http.post(
-            caller.tap_url,
-            json=body.model_dump(mode="json"),
-            headers={"Authorization": f"Bearer {caller.tap_token}"},
-            timeout=TAP_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        outcome = Outcome.model_validate(response.json())
-    except (httpx.HTTPError, ValidationError, ValueError) as error:
+    headers = {"Authorization": f"Bearer {caller.tap_token}"}
+    outcome = None
+    with telemetry.forward_span(caller.name, caller.tap_url, headers) as sent:
+        try:
+            response = await http.post(
+                caller.tap_url,
+                json=body.model_dump(mode="json"),
+                headers=headers,
+                timeout=TAP_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            outcome = Outcome.model_validate(response.json())
+            sent["outcome"] = "delivered"
+        except (httpx.HTTPError, ValidationError, ValueError) as error:
+            sent["error"] = type(error).__name__
+            log.warning("tap on %s/%s not delivered: %r", caller.name, ref.request_id, error)
+    telemetry.TAPS.add(1, {"caller": caller.name, "outcome": sent["outcome"]})
+    telemetry.annotate(outcome=sent["outcome"], status=outcome.status if outcome else None)
+
+    if outcome is None:
         # The card must never claim a decision the caller has not confirmed.
-        log.warning("tap on %s/%s not delivered: %r", caller.name, ref.request_id, error)
         footer = render_footer(
             "tap not delivered",
             ref.hash_prefix,

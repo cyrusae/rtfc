@@ -14,6 +14,7 @@ import logging
 import discord
 import httpx2 as httpx
 
+from . import telemetry
 from .config import Config
 from .contract import Posted
 from .messenger import ButtonSpec, MessageNotFound
@@ -112,6 +113,10 @@ class Gateway(discord.Client):
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type is not discord.InteractionType.component:
             return
+        with telemetry.tap_span(interaction.channel_id, interaction.user.id):
+            await self._handle_tap(interaction)
+
+    async def _handle_tap(self, interaction: discord.Interaction) -> None:
         custom_id = (interaction.data or {}).get("custom_id", "")
         user, message = interaction.user, interaction.message
         checked = check_tap(self.config, custom_id, interaction.channel_id, user.id)
