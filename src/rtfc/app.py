@@ -1,0 +1,155 @@
+"""The HTTP side: what callers talk to. Cluster-internal only.
+
+One process holds both this API and the Discord gateway connection. The gateway
+connects outward and needs no public endpoint, so the human-approval channel
+stays off the internet-facing surface.
+"""
+
+import asyncio
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from importlib.metadata import version
+from typing import Annotated
+
+import httpx2 as httpx
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from . import config as config_module
+from .config import Caller, Config
+from .contract import Ask, Card, Notice, Posted, StatusUpdate
+from .custom_id import hash_prefix
+from .messenger import MessageNotFound, Messenger, button_specs
+from .render import CardTooLong, render_card, render_footer
+
+log = logging.getLogger(__name__)
+
+UNKNOWN_NOTICE_COOLDOWN_SECONDS = 60.0
+
+
+def create_app(config: Config | None = None, messenger: Messenger | None = None) -> FastAPI:
+    """With no arguments (how uvicorn calls it), loads RTFC_CONFIG and connects to
+    Discord with DISCORD_TOKEN. Tests pass a config and a fake messenger."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.config = config or config_module.load(os.environ["RTFC_CONFIG"])
+        gateway_task = None
+        async with httpx.AsyncClient() as http:
+            if messenger is not None:
+                app.state.messenger = messenger
+            else:
+                from .gateway import Gateway  # imported here so tests need no discord.py setup
+
+                gateway = Gateway(app.state.config, http)
+                gateway_task = asyncio.create_task(gateway.start(os.environ["DISCORD_TOKEN"]))
+                app.state.messenger = gateway
+            try:
+                yield
+            finally:
+                if gateway_task is not None:
+                    await app.state.messenger.close()
+                    gateway_task.cancel()
+
+    app = FastAPI(title="rtfc", version=version("rtfc"), lifespan=lifespan)
+    app.state.last_unknown_notice = float("-inf")
+    bearer = HTTPBearer(auto_error=False)
+
+    async def caller(
+        request: Request,
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> Caller:
+        cfg: Config = request.app.state.config
+        found = cfg.caller_for_token(credentials.credentials) if credentials else None
+        if found is None:
+            # An unknown credential is rejected, and the fallback channel gets a plain
+            # notice with no buttons. Throttled so a retry loop cannot flood the channel.
+            now = time.monotonic()
+            if now - app.state.last_unknown_notice >= UNKNOWN_NOTICE_COOLDOWN_SECONDS:
+                app.state.last_unknown_notice = now
+                source = request.client.host if request.client else "unknown address"
+                try:
+                    await request.app.state.messenger.post_plain(
+                        cfg.fallback_channel,
+                        f"⚠ Rejected a request to `{request.url.path}` from {source}: "
+                        "unknown credential. Nothing was posted on its behalf.",
+                    )
+                except Exception:
+                    log.exception("could not post the unknown-credential notice")
+            raise HTTPException(401, "unknown credential")
+        return found
+
+    AuthedCaller = Annotated[Caller, Depends(caller)]
+
+    async def post_card(request: Request, who: Caller, card: Card, status: str) -> Posted:
+        cfg: Config = request.app.state.config
+        try:
+            rendered = render_card(card, who.name)
+        except CardTooLong as error:
+            raise HTTPException(422, str(error)) from error
+        buttons = getattr(card, "buttons", [])
+        return await request.app.state.messenger.post(
+            cfg.channel_for(who),
+            caller=who.name,
+            request_id=card.request_id,
+            content=rendered.content,
+            footer=render_footer(
+                status, hash_prefix(card.content_hash), expires_at=card.expires_at
+            ),
+            buttons=button_specs(who.name, card.request_id, card.content_hash, buttons),
+            overflow=rendered.overflow,
+        )
+
+    @app.post("/v1/asks", status_code=201)
+    async def post_ask(request: Request, who: AuthedCaller, ask: Ask) -> Posted:
+        """Post a card with buttons. The decision arrives later at the caller's tap_url."""
+        if who.tap_url is None:
+            raise HTTPException(409, f"caller {who.name!r} has no tap_url, so it cannot ask")
+        return await post_card(request, who, ask, "pending")
+
+    @app.post("/v1/notices", status_code=201)
+    async def post_notice(request: Request, who: AuthedCaller, notice: Notice) -> Posted:
+        """Post a card with no buttons."""
+        return await post_card(request, who, notice, notice.status)
+
+    @app.put("/v1/messages/{message_id}/status", status_code=204)
+    async def put_status(
+        request: Request, who: AuthedCaller, message_id: int, update: StatusUpdate
+    ) -> Response:
+        """Change a card's footer for a reason other than a tap: superseded,
+        cancelled, expired. A caller can only edit its own cards."""
+        try:
+            await request.app.state.messenger.edit(
+                int(update.channel_id),
+                message_id,
+                caller=who.name,
+                footer=render_footer(
+                    update.status,
+                    hash_prefix(update.content_hash),
+                    detail=update.detail,
+                    expires_at=update.expires_at,
+                ),
+                buttons=None
+                if update.buttons is None
+                else button_specs(who.name, update.request_id, update.content_hash, update.buttons),
+            )
+        except MessageNotFound as error:
+            raise HTTPException(404, "no such card for this caller") from error
+        return Response(status_code=204)
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        """Liveness: the process is up."""
+        return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readyz(request: Request, response: Response) -> dict[str, str]:
+        """Readiness: the Discord gateway is connected, so cards can be posted."""
+        if request.app.state.messenger.ready():
+            return {"status": "ok"}
+        response.status_code = 503
+        return {"status": "discord gateway not connected"}
+
+    return app

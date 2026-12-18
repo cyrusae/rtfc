@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rtfc
+  namespace: rtfc-dev
+  labels:
+    app.kubernetes.io/name: rtfc
+spec:
+  # Exactly one: two gateway connections would each handle every tap.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rtfc
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rtfc
+    spec:
+      # The builder makes amd64 images, and every node is amd64 today.
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rtfc
+          # Skaffold replaces this with the tag it just built and pushed.
+          image: registry.dawnfire.casa/rtfc
+          env:
+            - name: RTFC_CONFIG
+              value: /etc/rtfc/config.toml
+          envFrom:
+            - secretRef:
+                name: rtfc-secrets
+          ports:
+            - name: http
+              containerPort: 8000
+          # Ready only once the Discord gateway is connected.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rtfc
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: rtfc-config
+        - name: tmp
+          emptyDir: {}

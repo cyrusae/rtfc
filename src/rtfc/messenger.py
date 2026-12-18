@@ -1,0 +1,62 @@
+"""The seam between the bot's logic and Discord.
+
+The HTTP API talks to a Messenger; gateway.py implements it with discord.py and
+the tests use a fake, so nothing but gateway.py needs a Discord connection.
+"""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from .contract import Button, Posted
+from .custom_id import encode
+
+
+@dataclass(frozen=True)
+class ButtonSpec:
+    custom_id: str
+    label: str
+    style: str
+
+
+def button_specs(
+    caller: str, request_id: str, content_hash: str, buttons: list[Button]
+) -> list[ButtonSpec]:
+    return [
+        ButtonSpec(encode(caller, request_id, content_hash, b.action), b.label, b.style)
+        for b in buttons
+    ]
+
+
+class MessageNotFound(LookupError):
+    """No such message, or it is not a card this caller posted."""
+
+
+class Messenger(Protocol):
+    def ready(self) -> bool: ...
+
+    async def post(
+        self,
+        channel_id: int,
+        *,
+        caller: str,
+        request_id: str,
+        content: str,
+        footer: str,
+        buttons: list[ButtonSpec],
+        overflow: list[str],
+    ) -> Posted: ...
+
+    async def edit(
+        self,
+        channel_id: int,
+        message_id: int,
+        *,
+        caller: str,
+        footer: str,
+        buttons: list[ButtonSpec] | None,
+    ) -> None:
+        """Replace the footer. buttons=None keeps them; an empty list removes them.
+        Raises MessageNotFound unless the message is one of this caller's cards."""
+        ...
+
+    async def post_plain(self, channel_id: int, text: str) -> None: ...

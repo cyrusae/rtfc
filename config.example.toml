@@ -1,0 +1,29 @@
+# The bot's only persistent state. Path comes from RTFC_CONFIG.
+# Secrets are never written here: each *_env key names an environment variable.
+
+# Where a known caller's cards go when it has no channel of its own, and where
+# the button-less "unknown credential" notice goes.
+fallback_channel = 111111111111111111
+
+[callers.belt]
+channel = 222222222222222222
+# Where the bot POSTs a tap. Omit for a caller that only sends notices.
+tap_url = "http://belt.belt.svc:8000/approvals/taps"
+token_env = "RTFC_TOKEN_BELT"          # belt -> bot
+tap_token_env = "RTFC_TAP_TOKEN_BELT"  # bot -> belt
+
+[callers.homelab-gate]
+# No channel yet, so its cards go to the fallback channel.
+tap_url = "http://gate.homelab-gate.svc:8000/taps"
+token_env = "RTFC_TOKEN_GATE"
+tap_token_env = "RTFC_TAP_TOKEN_GATE"
+
+# Approvers are set per channel (Discord user IDs). A channel with no entry
+# has no approvers, so nobody's taps count there.
+[[channels]]
+id = 222222222222222222
+approvers = [333333333333333333]
+
+[[channels]]
+id = 111111111111111111
+approvers = [333333333333333333]

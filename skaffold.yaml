@@ -1,0 +1,31 @@
+# Dev loop for rtfc: `skaffold dev` builds on Babbage, pushes to the in-cluster
+# registry, deploys to the rtfc-dev namespace and forwards localhost:8000.
+# The rtfc-secrets Secret must exist first: README.md, "Development".
+apiVersion: skaffold/v4beta14
+kind: Config
+metadata:
+  name: rtfc
+build:
+  local:
+    push: true
+  artifacts:
+    - image: registry.dawnfire.casa/rtfc
+      custom:
+        buildCommand: ./scripts/build-image.sh
+        dependencies:
+          dockerfile:
+            path: Dockerfile
+manifests:
+  rawYaml:
+    - k8s/namespace.yaml
+    - k8s/config.yaml
+    - k8s/deployment.yaml
+    - k8s/service.yaml
+deploy:
+  kubectl: {}
+portForward:
+  - resourceType: service
+    resourceName: rtfc
+    namespace: rtfc-dev
+    port: 8000
+    localPort: 8000

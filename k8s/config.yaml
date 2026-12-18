@@ -1,0 +1,21 @@
+# The bot's only persistent state: callers, channels, approvers.
+# Replace the zero IDs with real Discord IDs before deploying. Tokens are not
+# here; they come from the rtfc-secrets Secret (k8s/secret.example.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rtfc-config
+  namespace: rtfc-dev
+data:
+  config.toml: |
+    fallback_channel = 0
+
+    [callers.belt]
+    channel = 0
+    tap_url = "http://belt.belt-dev.svc:8000/approvals/taps"
+    token_env = "RTFC_TOKEN_BELT"
+    tap_token_env = "RTFC_TAP_TOKEN_BELT"
+
+    [[channels]]
+    id = 0
+    approvers = [0]

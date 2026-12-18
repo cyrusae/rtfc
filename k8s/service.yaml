@@ -1,0 +1,16 @@
+# ClusterIP only, on purpose: callers reach the bot from inside the cluster and
+# the bot reaches Discord outward. No Ingress belongs in front of this.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rtfc
+  namespace: rtfc-dev
+  labels:
+    app.kubernetes.io/name: rtfc
+spec:
+  selector:
+    app.kubernetes.io/name: rtfc
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

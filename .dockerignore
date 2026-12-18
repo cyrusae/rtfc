@@ -1,0 +1,10 @@
+# Only pyproject.toml, uv.lock, README.md and src/ go into the image.
+# Skaffold reads this too, so edits under k8s/ or tests/ don't trigger a rebuild.
+.git
+.venv
+k8s
+scripts
+tests
+skaffold.yaml
+config.example.toml
+**/__pycache__

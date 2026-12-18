@@ -1,0 +1,32 @@
+[project]
+name = "rtfc"
+version = "0.0.1"
+description = "Discord approval bot: posts ask and notice cards for calling services and relays taps back."
+readme = "README.md"
+authors = [
+    { name = "Cyrus", email = "86699936+cyrusae@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "discord-py>=2.7.1",
+    "fastapi>=0.168.3",
+    "httpx2>=2.18.1",
+    "uvicorn>=0.58.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
