@@ -24,6 +24,7 @@ Request and response bodies are the models in `src/rtfc/contract.py`. With the s
 | caller → bot | `POST /v1/asks` | Post a card with buttons. Returns `channel_id`, `message_id`, `thread_id`; the caller stores them. |
 | caller → bot | `POST /v1/notices` | Post a card with no buttons (belt's cancels). |
 | caller → bot | `PUT /v1/messages/{message_id}/status` | Change a card's footer without a tap: superseded, cancelled, expired. |
+| caller → bot | `POST /v1/messages/{message_id}/thread` | Add labelled text to the card's thread, creating it if needed: agent commentary, the lots drawn on a grant, a protocol's full text. |
 | bot → caller | `POST {tap_url}` | A `Tap`: request ID, hash prefix, action, who, when. The caller answers with an `Outcome` (status text, optional detail, which buttons remain). |
 
 Callers authenticate with `Authorization: Bearer <token>`; the bot presents a separate token to the caller with each tap. The caller must compare the tap's hash prefix with the request's current hash, so a tap on a stale card does nothing, and must treat repeat taps as harmless.
@@ -59,13 +60,24 @@ These are mine and cheap to change now. The first two are listed as open in Noti
 - **Hash prefix:** 12 characters travel in the button, 8 are shown on the card (the sketches show 4).
 - **Unknown credentials:** rejected with a 401, and the notice in the fallback channel is limited to one a minute.
 - **A channel with no approvers listed has none.** A caller with no `tap_url` can post notices and cannot ask.
-- **Not built:** bundling a burst of requests into one message (belt's fatigue mitigation), and the grant card that updates a running total. Both can be done by the caller with the calls above; whether the bot should help is undecided.
+- **The bot does not know about grants or bundles.** A grant card is composed by the caller: the running total is a status update, each lot is a thread post, and a standing button stays because the caller keeps returning it. Bundling a burst into one ask is the caller's job too: holding asks back would mean per-request state and a delay on every ask, a button names one request and one hash, and only the caller can write the summary line and hash the bundle as a whole. A caller updating a total often should coalesce to one edit every few seconds, because Discord rate-limits edits.
 
 ## Telemetry
 
 rtfc follows the cluster's telemetry contract (Notion, "Telemetry plan: OTel from day one on Flux"; cyrusae/infra `apps/xteiro` is the worked example). The image starts under `opentelemetry-instrument`, so traces and metrics go by OTLP to Alloy and on to Tempo and Prometheus. Logs are JSON on stdout with `level`, `trace_id` and `span_id`, which Alloy already tails into Loki; they are not sent over OTLP as well. All OTel calls live in `src/rtfc/telemetry.py`. Outside the container only `opentelemetry-api` is installed and every call is a no-op.
 
-Card text never goes on a span, a metric or a log line. Spans carry the caller, request ID, hash prefix, action and Discord user ID. Metrics carry only the caller name, the card kind and an outcome.
+Card text never goes on a span or a metric. Spans carry the caller, request ID, hash prefix, action and Discord user ID. Metrics carry only the caller name, the card kind and an outcome.
+
+Card text does go in the log, in full. Each thing the bot shows or is told is one `rtfc.record` line with an `event` field and the free text beside it, joined to its trace by `trace_id`:
+
+| `event` | Free text in the line |
+| --- | --- |
+| `card_posted` | `content` (the card exactly as rendered), `overflow` (what went to the thread), `buttons` |
+| `thread_posted` | `content` (the messages as rendered) |
+| `status_updated` | `status`, `detail`, `buttons` |
+| `tap` | `action`, `user_name`, `outcome`, and the caller's answer: `status`, `detail` |
+
+So Loki holds what you were shown and what you tapped, for as long as Loki keeps logs. It is a debugging record, not the approval record; that stays with the caller. In Grafana: `{namespace="rtfc"} | json | event="card_posted"`.
 
 ### What it emits
 
@@ -77,7 +89,7 @@ Card text never goes on a span, a metric or a log line. Spans carry the caller, 
   - `rtfc_cards_posted_total` by caller, kind (ask, notice) and outcome (posted, too_long, discord_error)
   - `rtfc_taps_total` by caller and outcome (delivered, not_delivered, refused_not_approver, refused_wrong_channel, refused_unknown_caller, refused_foreign)
   - `rtfc_tap_forward_duration_seconds` by caller and outcome
-  - `rtfc_status_updates_total` by caller and outcome (updated, not_found, discord_error)
+  - `rtfc_status_updates_total` and `rtfc_thread_posts_total` by caller and outcome
   - `rtfc_auth_rejected_total`
   - `http_server_request_duration_seconds` by method, route and status, from the FastAPI instrumentation
 

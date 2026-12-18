@@ -14,6 +14,8 @@ own errors, and nothing here changes what the bot posts or answers.
 
 Card text never goes on a span or a metric. Spans carry the caller, request ID,
 hash prefix and action; metrics carry only the caller name and an outcome.
+Card text does go in the log: `record()` writes what was posted, in full, so
+Loki holds what the human was shown, joined to the trace by trace_id.
 """
 
 import json
@@ -43,6 +45,9 @@ STATUS_UPDATES = meter.create_counter(
     "rtfc.status.updates",
     unit="{update}",
     description="Status changes that did not come from a tap",
+)
+THREAD_POSTS = meter.create_counter(
+    "rtfc.thread.posts", unit="{post}", description="Additions to a card's thread"
 )
 TAPS = meter.create_counter(
     "rtfc.taps", unit="{tap}", description="Button taps, by what became of them"
@@ -130,6 +135,17 @@ def forward_span(caller: str, url: str, headers: dict[str, str]) -> Iterator[dic
 
 # ------------------------------------------------------------------ logs
 
+_records = logging.getLogger("rtfc.record")
+
+
+def record(event: str, message: str, **fields: object) -> None:
+    """One log line saying what the bot showed or was told, free text included:
+    the rendered card, thread text, a status and its detail, a tap and its
+    outcome. In JSON the fields are top-level keys next to `event`; in the
+    plain-text format only the short message is printed."""
+    kept = {key: value for key, value in fields.items() if value not in (None, [], "")}
+    _records.info(message, extra={"rtfc_fields": {"event": event} | kept})
+
 
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: ts, level, logger, msg, and trace_id and span_id
@@ -148,6 +164,7 @@ class JsonFormatter(logging.Formatter):
         if context.is_valid:
             line["trace_id"] = format(context.trace_id, "032x")
             line["span_id"] = format(context.span_id, "016x")
+        line.update(getattr(record, "rtfc_fields", {}))
         if record.exc_info:
             line["exception"] = self.formatException(record.exc_info)
         return json.dumps(line, ensure_ascii=False)

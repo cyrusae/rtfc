@@ -21,10 +21,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from . import config as config_module
 from . import telemetry
 from .config import Caller, Config
-from .contract import Ask, Card, Notice, Posted, StatusUpdate
+from .contract import Ask, Card, Notice, Posted, StatusUpdate, ThreadPost, ThreadPosted
 from .custom_id import hash_prefix
 from .messenger import MessageNotFound, Messenger, button_specs
-from .render import CardTooLong, render_card, render_footer
+from .render import CardTooLong, render_card, render_footer, render_thread
 
 log = logging.getLogger(__name__)
 
@@ -137,8 +137,20 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             raise
         count("posted")
         telemetry.annotate(message_id=posted.message_id, overflowed=bool(rendered.overflow))
-        log.info(
-            "posted %s %s/%s as message %s", kind, who.name, card.request_id, posted.message_id
+        telemetry.record(
+            "card_posted",
+            f"posted {kind} {who.name}/{card.request_id} as message {posted.message_id}",
+            caller=who.name,
+            kind=kind,
+            request_id=card.request_id,
+            content_hash=card.content_hash,
+            channel_id=posted.channel_id,
+            message_id=posted.message_id,
+            thread_id=posted.thread_id,
+            status=status,
+            content=rendered.content,
+            overflow=rendered.overflow,
+            buttons=[f"{b.action}: {b.label}" for b in buttons],
         )
         return posted
 
@@ -189,7 +201,55 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             count("discord_error")
             raise
         count("updated")
+        telemetry.record(
+            "status_updated",
+            f"{who.name}/{update.request_id} is now {update.status!r}",
+            caller=who.name,
+            request_id=update.request_id,
+            content_hash=update.content_hash,
+            channel_id=update.channel_id,
+            message_id=str(message_id),
+            status=update.status,
+            detail=update.detail,
+            buttons=None
+            if update.buttons is None
+            else [f"{b.action}: {b.label}" for b in update.buttons] or "removed",
+        )
         return Response(status_code=204)
+
+    @app.post("/v1/messages/{message_id}/thread", status_code=201)
+    async def post_thread(
+        request: Request, who: AuthedCaller, message_id: int, post: ThreadPost
+    ) -> ThreadPosted:
+        """Add text to a card's thread, creating the thread if there is none. The
+        card itself does not change. A caller can only add to its own cards."""
+        telemetry.annotate(message_id=str(message_id))
+
+        def count(outcome: str) -> None:
+            telemetry.THREAD_POSTS.add(1, {"caller": who.name, "outcome": outcome})
+
+        messages = render_thread(post.sections)
+        try:
+            thread_id = await request.app.state.messenger.append_thread(
+                int(post.channel_id), message_id, caller=who.name, messages=messages
+            )
+        except MessageNotFound as error:
+            count("not_found")
+            raise HTTPException(404, "no such card for this caller") from error
+        except Exception:
+            count("discord_error")
+            raise
+        count("posted")
+        telemetry.record(
+            "thread_posted",
+            f"{who.name} added {len(messages)} message(s) under card {message_id}",
+            caller=who.name,
+            channel_id=post.channel_id,
+            message_id=str(message_id),
+            thread_id=thread_id,
+            content=messages,
+        )
+        return ThreadPosted(thread_id=thread_id)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

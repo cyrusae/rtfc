@@ -12,6 +12,7 @@ class FakeMessenger:
     def __init__(self) -> None:
         self.posts: list[dict] = []
         self.edits: list[dict] = []
+        self.threads: list[dict] = []
         self.plain: list[tuple[int, str]] = []
         self.is_ready = True
 
@@ -24,6 +25,10 @@ class FakeMessenger:
 
     async def edit(self, channel_id, message_id, **kwargs) -> None:
         self.edits.append({"channel_id": channel_id, "message_id": message_id, **kwargs})
+
+    async def append_thread(self, channel_id, message_id, **kwargs) -> str:
+        self.threads.append({"channel_id": channel_id, "message_id": message_id, **kwargs})
+        return str(message_id)
 
     async def post_plain(self, channel_id, text) -> None:
         self.plain.append((channel_id, text))

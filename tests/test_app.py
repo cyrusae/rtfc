@@ -77,3 +77,26 @@ def test_readyz_follows_the_gateway(client, messenger) -> None:
     messenger.is_ready = False
     assert client.get("/readyz").status_code == 503
     assert client.get("/healthz").status_code == 200
+
+
+def test_thread_post_is_labelled_and_ordered_like_a_card(client, messenger) -> None:
+    post = {
+        "channel_id": str(BELT_CHANNEL),
+        "sections": [
+            {"provenance": "fresh", "text": "I think the provider is recovering."},
+            {"provenance": "computed", "title": "Lot 7", "text": "$0.04, 12 requests"},
+        ],
+    }
+    response = client.post("/v1/messages/7001/thread", json=post, headers=BELT)
+    assert response.status_code == 201
+    assert response.json() == {"thread_id": "7001"}
+    (added,) = messenger.threads
+    assert (added["message_id"], added["caller"]) == (7001, "belt")
+    first, second = added["messages"]
+    assert "Lot 7" in first and "[agent-written]" not in first
+    assert "[agent-written]\nI think" in second
+
+
+def test_thread_post_needs_at_least_one_section(client) -> None:
+    post = {"channel_id": str(BELT_CHANNEL), "sections": []}
+    assert client.post("/v1/messages/7001/thread", json=post, headers=BELT).status_code == 422

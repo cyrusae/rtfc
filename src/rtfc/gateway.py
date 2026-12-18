@@ -23,6 +23,7 @@ from .taps import Refusal, check_tap, forward_tap
 log = logging.getLogger(__name__)
 
 _NO_MENTIONS = discord.AllowedMentions.none()
+_THREAD_ALREADY_EXISTS = 160004  # Discord's error code
 
 
 def _view(buttons: list[ButtonSpec]) -> discord.ui.View | None:
@@ -94,15 +95,42 @@ class Gateway(discord.Client):
         footer: str,
         buttons: list[ButtonSpec] | None,
     ) -> None:
+        message, mark = await self._own_card(channel_id, message_id, caller)
+        kwargs = {} if buttons is None else {"view": _view(buttons)}
+        await message.edit(embed=_embed(footer, mark), **kwargs)
+
+    async def append_thread(
+        self, channel_id: int, message_id: int, *, caller: str, messages: list[str]
+    ) -> str:
+        message, mark = await self._own_card(channel_id, message_id, caller)
+        thread = message.thread
+        if thread is None:
+            request_id = mark.removeprefix(_owner_mark(caller))
+            try:
+                thread = await message.create_thread(name=f"{request_id} details"[:100])
+            except discord.HTTPException as error:
+                if error.code != _THREAD_ALREADY_EXISTS:
+                    raise
+                # A thread started from a message has that message's ID.
+                thread = self.get_partial_messageable(
+                    message_id, type=discord.ChannelType.public_thread
+                )
+        for text in messages:
+            await thread.send(text)
+        return str(thread.id)
+
+    async def _own_card(
+        self, channel_id: int, message_id: int, caller: str
+    ) -> tuple[discord.Message, str]:
+        """The message and its owner mark, if it is one of this caller's cards."""
         try:
             message = await self.get_partial_messageable(channel_id).fetch_message(message_id)
         except (discord.NotFound, discord.Forbidden) as error:
             raise MessageNotFound(message_id) from error
-        mark = message.embeds[0].footer.text if message.embeds else None
-        if message.author.id != self.user.id or not (mark or "").startswith(_owner_mark(caller)):
+        mark = (message.embeds[0].footer.text if message.embeds else None) or ""
+        if message.author.id != self.user.id or not mark.startswith(_owner_mark(caller)):
             raise MessageNotFound(message_id)
-        kwargs = {} if buttons is None else {"view": _view(buttons)}
-        await message.edit(embed=_embed(footer, mark), **kwargs)
+        return message, mark
 
     async def post_plain(self, channel_id: int, text: str) -> None:
         await self.get_partial_messageable(channel_id).send(text)

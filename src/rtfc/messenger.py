@@ -59,4 +59,11 @@ class Messenger(Protocol):
         Raises MessageNotFound unless the message is one of this caller's cards."""
         ...
 
+    async def append_thread(
+        self, channel_id: int, message_id: int, *, caller: str, messages: list[str]
+    ) -> str:
+        """Post messages in the card's thread, creating it if needed. Returns the
+        thread ID. Raises MessageNotFound unless the message is this caller's card."""
+        ...
+
     async def post_plain(self, channel_id: int, text: str) -> None: ...

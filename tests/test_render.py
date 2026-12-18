@@ -42,3 +42,13 @@ def test_computed_content_is_never_cut(ask: dict) -> None:
 def test_footer_shows_status_and_hash() -> None:
     footer = render_footer("pending", "9c1e00000000")
     assert footer == "**pending** · `#9c1e0000`"
+
+
+def test_long_thread_text_continues_and_is_not_cut() -> None:
+    from rtfc.contract import Section
+    from rtfc.render import render_thread
+
+    messages = render_thread([Section(provenance="fresh", text="z" * 4500)])
+    assert len(messages) == 3
+    assert all(len(message) <= MESSAGE_LIMIT for message in messages)
+    assert sum(message.count("z") for message in messages) == 4500

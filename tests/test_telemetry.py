@@ -137,3 +137,43 @@ def test_json_log_lines_carry_the_trace_id() -> None:
     with telemetry.tap_span(BELT_CHANNEL, APPROVER) as current:
         inside = json.loads(telemetry.JsonFormatter().format(record))
     assert inside["trace_id"] == format(current.get_span_context().trace_id, "032x")
+
+
+class _Lines(logging.Handler):
+    """Formats each record as it is logged, as the real stdout handler does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFormatter(telemetry.JsonFormatter())
+        self.by_event: dict[str, dict] = {}
+
+    def emit(self, record: logging.LogRecord) -> None:
+        line = json.loads(self.format(record))
+        self.by_event[line["event"]] = line
+
+
+def test_the_log_records_what_was_shown_but_spans_do_not(config, messenger, ask) -> None:
+    ask["why"][0]["text"] = "FREE-TEXT-WHY"
+    records, handler = logging.getLogger("rtfc.record"), _Lines()
+    records.addHandler(handler)
+    records.setLevel(logging.INFO)
+    try:
+        with TestClient(create_app(config, messenger)) as client:
+            client.post("/v1/asks", json=ask, headers=BELT)
+        with telemetry.tap_span(BELT_CHANNEL, APPROVER):
+            forward(
+                config,
+                lambda request: httpx.Response(200, json={"status": "approved", "detail": "NOTE"}),
+            )
+    finally:
+        records.removeHandler(handler)
+    card, tap = handler.by_event["card_posted"], handler.by_event["tap"]
+    assert "FREE-TEXT-WHY" in card["content"]
+    assert card["buttons"] == ["approve_once: Approve once", "deny: Deny"]
+    assert card["request_id"] == "req-42"
+    assert (tap["action"], tap["user_name"]) == ("resume", "cyrus")
+    assert (tap["status"], tap["detail"]) == ("approved", "NOTE")
+    assert tap["trace_id"] == format(span("rtfc.tap").context.trace_id, "032x")
+
+    exported = "".join(s.to_json() for s in SPANS.get_finished_spans())
+    assert "FREE-TEXT-WHY" not in exported and "NOTE" not in exported

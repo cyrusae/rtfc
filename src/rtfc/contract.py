@@ -116,6 +116,19 @@ class StatusUpdate(Outcome):
     content_hash: ContentHash
 
 
+class ThreadPost(BaseModel):
+    """Body of POST /v1/messages/{message_id}/thread: more text under a card.
+    Agent commentary, the lots drawn on a grant, the full text of a protocol.
+    Sections are ordered and labelled by provenance, as on a card."""
+
+    channel_id: str
+    sections: list[Section] = Field(min_length=1, max_length=20)
+
+
+class ThreadPosted(BaseModel):
+    thread_id: str
+
+
 class Tap(BaseModel):
     """What the bot POSTs to the caller's tap_url. The caller answers with an
     Outcome. It must compare hash_prefix to the request's current hash, so a tap

@@ -125,6 +125,21 @@ async def forward_tap(
             log.warning("tap on %s/%s not delivered: %r", caller.name, ref.request_id, error)
     telemetry.TAPS.add(1, {"caller": caller.name, "outcome": sent["outcome"]})
     telemetry.annotate(outcome=sent["outcome"], status=outcome.status if outcome else None)
+    telemetry.record(
+        "tap",
+        f"{user_name} tapped {ref.action} on {caller.name}/{ref.request_id}: {sent['outcome']}",
+        caller=caller.name,
+        request_id=ref.request_id,
+        hash_prefix=ref.hash_prefix,
+        action=ref.action,
+        user_id=str(user_id),
+        user_name=user_name,
+        channel_id=str(channel_id),
+        message_id=str(message_id),
+        outcome=sent["outcome"],
+        status=outcome.status if outcome else None,
+        detail=outcome.detail if outcome else None,
+    )
 
     if outcome is None:
         # The card must never claim a decision the caller has not confirmed.

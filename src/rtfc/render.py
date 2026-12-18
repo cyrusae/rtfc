@@ -13,7 +13,7 @@ so the bot can update a card without remembering what was on it.
 from dataclasses import dataclass
 from datetime import datetime
 
-from .contract import Card, Provenance, Trust
+from .contract import Card, Provenance, Section, Trust
 
 MESSAGE_LIMIT = 2000  # Discord's cap on message content
 SHOWN_HASH_CHARS = 8
@@ -23,6 +23,11 @@ _TRUST_MARK = {
     Trust.verified: "✓ verified",
     Trust.client: "~ client says",
     Trust.claimed: "unverified",
+}
+_LABEL = {
+    Provenance.computed: None,
+    Provenance.ratified: "[approved earlier]",
+    Provenance.fresh: "[agent-written]",
 }
 _SPILLED = {
     Provenance.fresh: "[agent-written] in the thread below",
@@ -112,6 +117,18 @@ def render_card(card: Card, caller: str) -> Rendered:
 
 def _chunks(block: str, size: int = MESSAGE_LIMIT - 20) -> list[str]:
     return [_fence([block[i : i + size]]) for i in range(0, len(block), size)]
+
+
+def render_thread(sections: list[Section]) -> list[str]:
+    """Messages for a card's thread: computed first, agent-written last, each
+    labelled as on the card. Nothing is cut; long text continues in the next message."""
+    return [
+        chunk
+        for provenance in Provenance
+        for section in sections
+        if section.provenance is provenance
+        for chunk in _chunks(_block(_LABEL[provenance], section.title, section.text))
+    ]
 
 
 def _stamp(when: datetime) -> str:
