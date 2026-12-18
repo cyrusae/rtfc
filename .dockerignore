@@ -8,3 +8,5 @@ tests
 skaffold.yaml
 config.example.toml
 **/__pycache__
+.env
+config.toml

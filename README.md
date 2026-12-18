@@ -104,12 +104,12 @@ uv run ruff format .
 To run it locally against Discord:
 
 1. Create an application and bot in the Discord developer portal and invite it to the server. In each linked channel it needs View Channel, Send Messages, Embed Links, Read Message History, Create Public Threads and Send Messages in Threads. It needs no privileged intents.
-2. Copy `config.example.toml`, fill in real channel and user IDs, and export the token variables it names.
-3. Start it:
+2. Copy `config.example.toml` to `config.toml` and fill in real channel and user IDs (in Discord, turn on Developer Mode, then right-click a channel or user and Copy ID).
+3. Copy `.env.example` to `.env` and fill in the bot token and one pair of tokens per caller. Both copies are git-ignored.
+4. Start it:
 
 ```sh
-export DISCORD_TOKEN=... RTFC_CONFIG=./config.toml
-uv run uvicorn rtfc.app:create_app --factory --port 8000
+uv run --env-file .env uvicorn rtfc.app:create_app --factory --port 8000
 curl localhost:8000/readyz   # ok once the gateway is connected
 ```
 
@@ -117,7 +117,7 @@ That run emits no telemetry. To see spans and metrics on the terminal, install t
 
 ```sh
 OTEL_SERVICE_NAME=rtfc OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=console OTEL_LOGS_EXPORTER=none \
-  uv run --extra otel opentelemetry-instrument uvicorn rtfc.app:create_app --factory --port 8000
+  uv run --env-file .env --extra otel opentelemetry-instrument uvicorn rtfc.app:create_app --factory --port 8000
 ```
 
 On the cluster, `skaffold dev` works as in belt (same builder and registry; see belt's README for the one-time setup). Before the first run, put real IDs in `k8s/config.yaml` and create the `rtfc-secrets` Secret as shown in `k8s/secret.example.yaml`. Run one replica only: two gateway connections would each handle every tap.
