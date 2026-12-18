@@ -89,7 +89,9 @@ A tap's trace and the ask's trace are separate, because the bot keeps no per-req
 
 ### Not checked yet
 
-Verified locally by running the app under `opentelemetry-instrument` with console exporters and a fake Discord layer. With the homelab offline, nothing has been sent to Alloy, the image has not been built with the new entrypoint, and the Prometheus names above are the expected translation, not names read back from Prometheus. The aiohttp spans for Discord calls need a real gateway connection to see.
+Verified locally: the app run under `opentelemetry-instrument` with console exporters and a fake Discord layer, and the image built and started with Docker on the laptop. With the homelab offline, nothing has been sent to Alloy, and the Prometheus names above are the expected translation, not names read back from Prometheus. The only Discord span seen so far is the login call, made with a deliberately bad token.
+
+If the gateway stops for a reason a retry will not fix (a bad token, say), rtfc logs the error and exits, so the pod restarts visibly instead of sitting there not ready.
 
 ## Development
 

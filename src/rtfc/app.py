@@ -8,6 +8,7 @@ stays off the internet-facing surface.
 import asyncio
 import logging
 import os
+import signal
 import time
 from contextlib import asynccontextmanager
 from importlib.metadata import version
@@ -30,6 +31,18 @@ log = logging.getLogger(__name__)
 UNKNOWN_NOTICE_COOLDOWN_SECONDS = 60.0
 
 
+def _gateway_stopped(task: asyncio.Task) -> None:
+    """discord.py reconnects by itself after network trouble, so the gateway task
+    only ends on shutdown or on something a retry will not fix (a bad token, an
+    intent the application lacks). Say so and stop the process: a crash-looping
+    pod is visible, and a bot that is up but can never ask is not."""
+    if task.cancelled():
+        return
+    if error := task.exception():
+        log.error("Discord gateway stopped for good; shutting down", exc_info=error)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+
 def create_app(config: Config | None = None, messenger: Messenger | None = None) -> FastAPI:
     """With no arguments (how uvicorn calls it), loads RTFC_CONFIG and connects to
     Discord with DISCORD_TOKEN. Tests pass a config and a fake messenger."""
@@ -47,6 +60,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
 
                 gateway = Gateway(app.state.config, http)
                 gateway_task = asyncio.create_task(gateway.start(os.environ["DISCORD_TOKEN"]))
+                gateway_task.add_done_callback(_gateway_stopped)
                 app.state.messenger = gateway
             telemetry.watch_gateway(app.state.messenger.ready)
             try:

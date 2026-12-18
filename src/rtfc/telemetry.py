@@ -164,7 +164,8 @@ def setup_logging() -> None:
     root.handlers = [handler]
     root.setLevel(os.environ.get("RTFC_LOG_LEVEL", "INFO").upper())
     # uvicorn installs its own handlers; drop them so its lines go through ours.
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "discord"):
+    # uvicorn.access is left as uvicorn set it up: the image runs --no-access-log.
+    for name in ("uvicorn", "uvicorn.error", "discord"):
         logger = logging.getLogger(name)
         logger.handlers = []
         logger.propagate = True
