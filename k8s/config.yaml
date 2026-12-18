@@ -16,6 +16,9 @@ data:
     token_env = "RTFC_TOKEN_BELT"
     tap_token_env = "RTFC_TAP_TOKEN_BELT"
 
+    [people]
+    cyrus = 0
+
     [[channels]]
     id = 0
-    approvers = [0]
+    approvers = ["cyrus"]

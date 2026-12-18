@@ -53,6 +53,11 @@ class Config:
 
 def load(path: str | Path, env: Mapping[str, str] = os.environ) -> Config:
     raw = tomllib.loads(Path(path).read_text())
+    # A misplaced line must not be ignored: it is probably meant to grant something.
+    if unknown := set(raw) - {"fallback_channel", "people", "callers", "channels"}:
+        raise ConfigError(
+            f"unknown top-level setting {sorted(unknown)}; names for user IDs go under [people]"
+        )
 
     def secret(caller: str, key: str, table: dict) -> str:
         variable = table.get(key)
@@ -80,8 +85,27 @@ def load(path: str | Path, env: Mapping[str, str] = os.environ) -> Config:
         raise ConfigError("two callers share a token")
     if "fallback_channel" not in raw:
         raise ConfigError("fallback_channel is required")
+
+    people = raw.get("people", {})
+    for name, user_id in people.items():
+        if not isinstance(user_id, int) or isinstance(user_id, bool):
+            raise ConfigError(f"people.{name} must be a Discord user ID (a number)")
+
+    def approver(entry: object, channel: int) -> int:
+        """An approver is a name from [people] or a bare Discord user ID."""
+        if isinstance(entry, str):
+            if entry not in people:
+                raise ConfigError(f"channel {channel}: approver {entry!r} is not in [people]")
+            return people[entry]
+        if isinstance(entry, int) and not isinstance(entry, bool):
+            return entry
+        raise ConfigError(f"channel {channel}: approver {entry!r} must be a name or a user ID")
+
     return Config(
         fallback_channel=raw["fallback_channel"],
         callers=callers,
-        approvers={c["id"]: frozenset(c.get("approvers", [])) for c in raw.get("channels", [])},
+        approvers={
+            c["id"]: frozenset(approver(entry, c["id"]) for entry in c.get("approvers", []))
+            for c in raw.get("channels", [])
+        },
     )

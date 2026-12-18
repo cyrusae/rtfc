@@ -5,6 +5,10 @@
 # the button-less "unknown credential" notice goes.
 fallback_channel = 111111111111111111
 
+# Names for Discord user IDs, so approver lists can say who they mean.
+[people]
+cyrus = 333333333333333333
+
 [callers.belt]
 channel = 222222222222222222
 # Where the bot POSTs a tap. Omit for a caller that only sends notices.
@@ -18,12 +22,12 @@ tap_url = "http://gate.homelab-gate.svc:8000/taps"
 token_env = "RTFC_TOKEN_GATE"
 tap_token_env = "RTFC_TAP_TOKEN_GATE"
 
-# Approvers are set per channel (Discord user IDs). A channel with no entry
-# has no approvers, so nobody's taps count there.
+# Approvers are set per channel: names from [people], or bare Discord user IDs.
+# A channel with no entry has no approvers, so nobody's taps count there.
 [[channels]]
 id = 222222222222222222
-approvers = [333333333333333333]
+approvers = ["cyrus"]
 
 [[channels]]
 id = 111111111111111111
-approvers = [333333333333333333]
+approvers = ["cyrus"]
