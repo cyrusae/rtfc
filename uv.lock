@@ -1167,10 +1167,12 @@ name = "rtfc"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
+    { name = "aiohttp" },
     { name = "discord-py" },
     { name = "fastapi" },
     { name = "httpx2" },
     { name = "opentelemetry-api" },
+    { name = "truststore" },
     { name = "uvicorn" },
 ]
 
@@ -1191,6 +1193,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "discord-py", specifier = ">=2.7.1" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx2", specifier = ">=2.18.1" },
@@ -1199,6 +1202,7 @@ requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.46.2" },
     { name = "opentelemetry-instrumentation-aiohttp-client", marker = "extra == 'otel'", specifier = ">=0.67b2" },
     { name = "opentelemetry-instrumentation-fastapi", marker = "extra == 'otel'", specifier = ">=0.67b2" },
+    { name = "truststore", specifier = ">=0.10.5" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 provides-extras = ["otel"]

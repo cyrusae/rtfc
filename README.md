@@ -6,7 +6,7 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-A skeleton. The HTTP contract, config, card layout, button routing and tap handling are written and tested. `src/rtfc/gateway.py`, the only file that talks to Discord, has not been run against Discord yet: there is no bot application or token wired up. Nothing calls the bot yet either; belt's side of the contract is not written.
+A skeleton. The HTTP contract, config, card layout, button routing and tap handling are written and tested. `src/rtfc/gateway.py`, the only file that talks to Discord, has no unit tests; it was run against Discord on 2026-12-18 from a laptop, with a small local server standing in for a caller. Posting asks and notices, status updates, thread posts, overflow into a thread, the unknown-credential notice and one caller being refused another's card all worked there. Taps have not been checked yet. Nothing real calls the bot either; belt's side of the contract is not written.
 
 ## What the bot does and does not hold
 

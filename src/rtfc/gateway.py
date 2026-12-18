@@ -5,14 +5,17 @@ are delivered to the bot whatever its intents are. In each linked channel the
 bot needs View Channel, Send Messages, Embed Links, Read Message History,
 Create Public Threads and Send Messages in Threads.
 
-NOT YET RUN AGAINST DISCORD. Everything else in the package is covered by
-tests through the Messenger seam; this file is the part to exercise first.
+This file has no unit tests: everything else is tested through the Messenger
+seam, and this is checked by running it against Discord (README, "Status").
 """
 
 import logging
+import ssl
 
+import aiohttp
 import discord
 import httpx2 as httpx
+import truststore
 
 from . import telemetry
 from .config import Config
@@ -24,6 +27,7 @@ log = logging.getLogger(__name__)
 
 _NO_MENTIONS = discord.AllowedMentions.none()
 _THREAD_ALREADY_EXISTS = 160004  # Discord's error code
+_THREAD_ARCHIVE_MINUTES = 10080  # a week, the longest Discord allows
 
 
 def _view(buttons: list[ButtonSpec]) -> discord.ui.View | None:
@@ -55,7 +59,15 @@ class Gateway(discord.Client):
     """Implements messenger.Messenger."""
 
     def __init__(self, config: Config, http: httpx.AsyncClient) -> None:
-        super().__init__(intents=discord.Intents.none(), allowed_mentions=_NO_MENTIONS)
+        # Verify Discord's certificate against the operating system's trust store.
+        # A Python that ships without CA certificates (uv's builds on macOS)
+        # otherwise cannot connect at all. httpx2 does the same for calls to callers.
+        trust = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        super().__init__(
+            intents=discord.Intents.none(),
+            allowed_mentions=_NO_MENTIONS,
+            connector=aiohttp.TCPConnector(ssl=trust),
+        )
         self.config = config
         self.caller_http = http
 
@@ -80,10 +92,16 @@ class Gateway(discord.Client):
         )
         thread_id = None
         if overflow:
-            thread = await message.create_thread(name=f"{request_id} details"[:100])
-            for chunk in overflow:
-                await thread.send(chunk)
-            thread_id = str(thread.id)
+            try:
+                thread_id = await self._send_in_thread(channel_id, message.id, request_id, overflow)
+            except Exception:
+                # A card whose reasons did not arrive must not stay up with live
+                # buttons while the caller is told the ask failed.
+                try:
+                    await message.delete()
+                except discord.HTTPException:
+                    log.exception("could not remove the incomplete card %s", message.id)
+                raise
         return Posted(channel_id=str(channel_id), message_id=str(message.id), thread_id=thread_id)
 
     async def edit(
@@ -102,22 +120,36 @@ class Gateway(discord.Client):
     async def append_thread(
         self, channel_id: int, message_id: int, *, caller: str, messages: list[str]
     ) -> str:
-        message, mark = await self._own_card(channel_id, message_id, caller)
-        thread = message.thread
-        if thread is None:
-            request_id = mark.removeprefix(_owner_mark(caller))
+        _, mark = await self._own_card(channel_id, message_id, caller)
+        request_id = mark.removeprefix(_owner_mark(caller))
+        return await self._send_in_thread(channel_id, message_id, request_id, messages)
+
+    async def _send_in_thread(
+        self, channel_id: int, message_id: int, request_id: str, messages: list[str]
+    ) -> str:
+        """Send in the card's thread, starting it if there is none. A thread started
+        from a message has that message's ID, so no lookup or stored ID is needed.
+        Goes through discord.py's HTTP layer: its Message.create_thread wants guild
+        data, which a bot with no intents never has."""
+        thread = self.get_partial_messageable(message_id, type=discord.ChannelType.public_thread)
+        first, *rest = messages
+        try:
+            await thread.send(first)
+        except discord.NotFound:
             try:
-                thread = await message.create_thread(name=f"{request_id} details"[:100])
-            except discord.HTTPException as error:
-                if error.code != _THREAD_ALREADY_EXISTS:
-                    raise
-                # A thread started from a message has that message's ID.
-                thread = self.get_partial_messageable(
-                    message_id, type=discord.ChannelType.public_thread
+                await self.http.start_thread_with_message(
+                    channel_id,
+                    message_id,
+                    name=f"{request_id} details"[:100],
+                    auto_archive_duration=_THREAD_ARCHIVE_MINUTES,
                 )
-        for text in messages:
+            except discord.HTTPException as error:
+                if error.code != _THREAD_ALREADY_EXISTS:  # lost a race with another post
+                    raise
+            await thread.send(first)
+        for text in rest:
             await thread.send(text)
-        return str(thread.id)
+        return str(message_id)
 
     async def _own_card(
         self, channel_id: int, message_id: int, caller: str
