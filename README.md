@@ -6,7 +6,18 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-A skeleton. The HTTP contract, config, card layout, button routing and tap handling are written and tested. `src/rtfc/gateway.py`, the only file that talks to Discord, has no unit tests; it was run against Discord on 2026-12-18 from a laptop, with a small local server standing in for a caller. Posting asks and notices, status updates, thread posts, overflow into a thread, the unknown-credential notice and one caller being refused another's card all worked there. Taps were checked the same day: a tap that keeps the buttons and one that removes them, a tap on a card posted before a restart, a tap on an out-of-date card (shown as stale, never approved), and a tap while the caller was unreachable (shown as not delivered, buttons kept, repeat harmless). A tap from a non-approver has not been tried. Nothing real calls the bot either; belt's side of the contract is not written.
+Working against Discord from a laptop; not yet deployed, and nothing real calls it.
+
+| | State |
+| --- | --- |
+| HTTP contract, config, card layout, tap handling | Written, with tests (`uv run pytest`) |
+| Discord side (`src/rtfc/gateway.py`) | Run against Discord on 2026-12-18 with a stand-in caller. Posting, status updates, threads, overflow, approver pings and taps all worked, including a tap after a restart, a tap on an out-of-date card and a tap while the caller was down. Its logic also has tests against stand-in objects. |
+| Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
+| Telemetry | Emits locally. Nothing has reached Alloy, Tempo or Prometheus: the homelab was offline. |
+| Deployment | Dev manifests and a Skaffold config exist and are unrun. No Flux entry in cyrusae/infra yet. |
+| Callers | None. belt's side is not written and the homelab gate does not exist. |
+
+**If you are writing a caller, read [docs/CONTRACT.md](docs/CONTRACT.md).**
 
 ## What the bot does and does not hold
 
@@ -17,19 +28,15 @@ A skeleton. The HTTP contract, config, card layout, button routing and tap handl
 
 ## The contract
 
-Request and response bodies are the models in `src/rtfc/contract.py`. With the service running, `/docs` shows them.
+[docs/CONTRACT.md](docs/CONTRACT.md) is the guide for callers: the calls, the card fields, what a tap looks like and what a caller must do with one. The shapes themselves are the models in `src/rtfc/contract.py`; a running bot serves them at `/docs`.
 
 | Direction | Call | Purpose |
 | --- | --- | --- |
-| caller → bot | `POST /v1/asks` | Post a card with buttons. Returns `channel_id`, `message_id`, `thread_id`; the caller stores them. |
-| caller → bot | `POST /v1/notices` | Post a card with no buttons (belt's cancels). |
-| caller → bot | `PUT /v1/messages/{message_id}/status` | Change a card's footer without a tap: superseded, cancelled, expired. |
-| caller → bot | `POST /v1/messages/{message_id}/thread` | Add labelled text to the card's thread, creating it if needed: agent commentary, the lots drawn on a grant, a protocol's full text. |
-| bot → caller | `POST {tap_url}` | A `Tap`: request ID, hash prefix, action, who, when. The caller answers with an `Outcome` (status text, optional detail, which buttons remain). |
-
-Callers authenticate with `Authorization: Bearer <token>`; the bot presents a separate token to the caller with each tap. The caller must compare the tap's hash prefix with the request's current hash, so a tap on a stale card does nothing, and must treat repeat taps as harmless.
-
-A card has a title, requester lines (each marked verified, client-asserted or claimed), sections tagged `computed`, `ratified` or `fresh`, and for an ask, a why of one or more parts and up to five buttons.
+| caller → bot | `POST /v1/asks` | Post a card with buttons, and ping the channel's approvers. |
+| caller → bot | `POST /v1/notices` | Post a card with no buttons. |
+| caller → bot | `PUT /v1/messages/{message_id}/status` | Change a card's status without a tap: superseded, cancelled, expired, a running total. |
+| caller → bot | `POST /v1/messages/{message_id}/thread` | Add text to the card's thread. |
+| bot → caller | `POST {tap_url}` | Deliver a tap. The caller answers with what the card should now say. |
 
 ### How a card looks
 
@@ -57,27 +64,54 @@ Buttons are reordered so the approving button and the refusing button are in the
 ```
 src/rtfc/
   contract.py   request and response models
-  config.py     callers, channels, approvers; tokens from environment variables
+  config.py     callers, channels, people and approvers; tokens from environment variables
   custom_id.py  encode and decode a button's routing label
-  render.py     card body and footer; provenance ordering; overflow to a thread
-  taps.py       is this tap allowed, forward it, turn the answer into a footer
-  messenger.py  the interface the API uses to reach Discord
+  render.py     card body, embed text and status block; provenance ordering; overflow
+  taps.py       is this tap allowed, forward it, turn the answer into a status
+  messenger.py  the interface the API uses to reach Discord; button order
   telemetry.py  every OpenTelemetry call: spans, metrics, JSON logs
   gateway.py    discord.py implementation of that interface, and the tap listener
   app.py        FastAPI app; starts the gateway alongside it
-config.example.toml
-k8s/            dev manifests for the rtfc-dev namespace
+docs/CONTRACT.md      the guide for callers
+scripts/dev/          a stand-in caller and sample cards, for trying it against Discord
+scripts/build-image.sh
+config.example.toml   callers, channels, approvers
+.env.example          the secrets a local run needs
+k8s/                  dev manifests for the rtfc-dev namespace, and the alert rules
+tests/
 ```
+
+## Configuration
+
+One TOML file, at the path in `RTFC_CONFIG`. It is the bot's only persistent state. Secrets are never written in it; each `*_env` key names an environment variable.
+
+| Setting | Meaning |
+| --- | --- |
+| `fallback_channel` | Where a caller with no channel posts, and where the unknown-credential notice goes |
+| `[people]` | Names for Discord user IDs, so approver lists can say who they mean |
+| `[callers.<name>]` | `channel` (optional), `tap_url` (optional; without it the caller can only send notices), `token_env`, `tap_token_env` |
+| `[[channels]]` | `id` and `approvers`: names from `[people]` or bare user IDs. A channel with no entry has no approvers. |
+
+The file is read once at startup. A misspelt name, a stray top-level setting, a missing secret or two callers sharing a token stops the bot from starting.
+
+| Environment variable | Meaning |
+| --- | --- |
+| `RTFC_CONFIG` | Path to the config file |
+| `DISCORD_TOKEN` | The bot's token |
+| whatever `token_env` and `tap_token_env` name | One pair per caller |
+| `RTFC_LOG_FORMAT` | `json` for one JSON object per line (the image's default); anything else leaves logging alone |
+| `RTFC_LOG_LEVEL` | Default `INFO` |
+| `OTEL_*` | Standard OpenTelemetry settings; see Telemetry |
 
 ## Choices the design pages leave open
 
-These are mine and cheap to change now. The first two are listed as open in Notion.
+These were picked while building and are cheap to change. The Notion pages listed auth on the HTTP side and card overflow as open; the rest they do not cover.
 
 - **Auth on the HTTP side:** one bearer token per caller each way, read from environment variables, with a ClusterIP Service and no Ingress. No NetworkPolicy yet.
 - **Sections placed in the thread:** a section with `"place": "thread"` is posted under the card in the same call, and the card lists it by title. This is for long reference text, such as a protocol being registered: the card carries the computed terms and a short why, the thread the full text. A why cannot be placed in the thread. The thread stays open for later posts, so a registered protocol's card can collect each use of it.
 - **Card overflow:** each part overflows on its own. Agent-written text moves to a thread when it is over 3,500 characters (the embed's room); ratified text moves when the message body is over 2,000. If the computed content alone is over Discord's 2,000 characters, the bot refuses the card with a 422. It does not continue computed content in the thread.
 - **Taps reach the caller by HTTP callback** to a `tap_url` in the bot's config. The alternative is the caller polling the bot, which would need the bot to hold state.
-- **The card body is message content; the footer is an embed.** Status changes replace only the embed, so the bot can update a card without knowing what was on it. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.
+- **The card is a message plus one embed.** The message body is never edited. A status change rewrites the embed, carrying the agent-written text over from the message itself. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.
 - **Statuses are free text from the caller**, not an enum. belt and the gate have different ones. The footer colour is a separate field with five fixed values.
 - **Markdown in ratified and agent-written text** is allowed, contained as described above. The design pages do not say either way; the alternative is to show it all as literal text.
 - **Hash prefix:** 12 characters travel in the button, 8 are shown on the card (the sketches show 4).
@@ -157,8 +191,21 @@ OTEL_SERVICE_NAME=rtfc OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=consol
 
 On the cluster, `skaffold dev` works as in belt (same builder and registry; see belt's README for the one-time setup). Before the first run, put real IDs in `k8s/config.yaml` and create the `rtfc-secrets` Secret as shown in `k8s/secret.example.yaml`. Run one replica only: two gateway connections would each handle every tap.
 
+### Trying it against Discord without a real caller
+
+`scripts/dev/fake_caller.py` listens on `127.0.0.1:8770` and answers taps the way a caller would. `scripts/dev/sample_cards.py` posts one card of each kind. With a local config whose `tap_url`s point at the fake caller:
+
+```sh
+uv run --env-file .env python scripts/dev/fake_caller.py          # terminal 1
+uv run --env-file .env uvicorn rtfc.app:create_app --factory --port 8000   # terminal 2
+uv run --env-file .env python scripts/dev/sample_cards.py         # terminal 3
+```
+
+Each ask pings the channel's approvers. On macOS the bot verifies Discord's certificate against the system trust store, so no extra certificate setup is needed.
+
 ## Next
 
-1. Run `gateway.py` against a test channel: post an ask, tap it with an echo server as the caller, restart the bot and tap an old card. With the homelab back, look at one of those traces in Grafana, which is the last item of the telemetry plan's definition of done.
-2. The gate page's second experiment, `request_noop(note)`, exercises this whole contract with nothing at stake and would be the first real caller.
-3. belt's side: the `/approvals/taps` endpoint and a small client for the three calls.
+1. A first real caller. The gate page's second experiment, `request_noop(note)`, exercises the whole contract with nothing at stake. belt's side is the `/approvals/taps` endpoint and a small client for the four calls.
+2. With the homelab back: `skaffold dev`, check the metric names in Prometheus, and look at one trace in Grafana, which is the last item of the telemetry plan's definition of done.
+3. Launch on Flux: an `apps/rtfc` in cyrusae/infra that includes `components/otel`, SealedSecrets for the tokens, and `k8s/prometheusrule.yaml` moved over.
+4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
