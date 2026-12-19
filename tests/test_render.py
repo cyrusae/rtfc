@@ -33,7 +33,8 @@ def test_agent_text_cannot_leave_its_quote(ask: dict) -> None:
     assert "```" not in content
     assert "> \\# Approved" in content and "> \\-# small print" in content
     assert "> \\> nested" in content
-    assert "[tap here]\\(https://example.com)" in content
+    # Not a masked link, and no preview embed either.
+    assert "[tap here]\\(<https://example.com>)" in content
     assert "> - a list is fine" in content  # ordinary markdown is left alone
 
 

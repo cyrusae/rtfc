@@ -68,9 +68,19 @@ def _embed(aside: str | None, footer: Footer, owner_mark: str, tone: str) -> dis
     return embed.set_footer(text=owner_mark)
 
 
+def _card_embed(message: discord.Message) -> discord.Embed | None:
+    """The embed the bot put on a card: the one with an owner mark. Chosen by
+    that and not by position, in case Discord has added a link preview."""
+    for embed in message.embeds:
+        if embed.type == "rich" and embed.footer.text and " · " in embed.footer.text:
+            return embed
+    return None
+
+
 def _aside(message: discord.Message) -> str | None:
     """The agent-written text already on a card, to carry over a status change."""
-    return message.embeds[0].description if message.embeds else None
+    embed = _card_embed(message)
+    return embed.description if embed else None
 
 
 class Gateway(discord.Client):
@@ -187,7 +197,8 @@ class Gateway(discord.Client):
             message = await self.get_partial_messageable(channel_id).fetch_message(message_id)
         except (discord.NotFound, discord.Forbidden) as error:
             raise MessageNotFound(message_id) from error
-        mark = (message.embeds[0].footer.text if message.embeds else None) or ""
+        embed = _card_embed(message)
+        mark = embed.footer.text if embed else ""
         if message.author.id != self.user.id or not mark.startswith(_owner_mark(caller)):
             raise MessageNotFound(message_id)
         return message, mark
@@ -224,10 +235,9 @@ class Gateway(discord.Client):
             channel_id=interaction.channel_id,
             message_id=message.id,
         )
+        embed = _card_embed(message)
         mark = (
-            message.embeds[0].footer.text
-            if message.embeds
-            else _owner_mark(checked.caller.name, checked.ref.request_id)
+            embed.footer.text if embed else _owner_mark(checked.caller.name, checked.ref.request_id)
         )
         kwargs = {} if result.buttons is None else {"view": _view(result.buttons)}
         await interaction.edit_original_response(

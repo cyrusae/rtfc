@@ -100,6 +100,8 @@ def _contained(line: str) -> str:
     """Markdown stays, but nothing that could end the quote, shout over the
     card or disguise a link."""
     line = line.replace("```", "'''").replace("](", "]\\(")
+    # A bare link would make Discord add a preview embed next to the bot's own.
+    line = re.sub(r"(?<!<)(https?://[^\s<>)]+)", r"<\1>", line)
     return re.sub(r"^(\s*)(-?#|>)", r"\1\\\2", line)
 
 

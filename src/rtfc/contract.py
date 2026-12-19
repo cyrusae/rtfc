@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field, StringConstraints
 # (see custom_id.py). A UUID fits in a request ID.
 RequestId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
 ContentHash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{12,128}$")]
+# A Discord ID, as a string: they are too big for JSON numbers in some clients.
+Snowflake = Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
 ActionKey = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,24}$")]
 
 
@@ -101,7 +103,7 @@ class Posted(BaseModel):
     """Returned when the bot posts. The caller stores it: status changes that do
     not come from a tap (superseded, cancelled, expired) need it."""
 
-    channel_id: str
+    channel_id: Snowflake
     message_id: str
     thread_id: str | None = None
 
@@ -122,7 +124,7 @@ class Outcome(BaseModel):
 class StatusUpdate(Outcome):
     """Body of PUT /v1/messages/{message_id}/status."""
 
-    channel_id: str
+    channel_id: Snowflake
     request_id: RequestId
     content_hash: ContentHash
 
@@ -132,7 +134,7 @@ class ThreadPost(BaseModel):
     Agent commentary, the lots drawn on a grant, the full text of a protocol.
     Sections are ordered and labelled by provenance, as on a card."""
 
-    channel_id: str
+    channel_id: Snowflake
     sections: list[Section] = Field(min_length=1, max_length=20)
 
 
@@ -152,5 +154,5 @@ class Tap(BaseModel):
     user_id: str
     user_name: str
     tapped_at: datetime
-    channel_id: str
+    channel_id: Snowflake
     message_id: str

@@ -90,10 +90,12 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             if now - app.state.last_unknown_notice >= UNKNOWN_NOTICE_COOLDOWN_SECONDS:
                 app.state.last_unknown_notice = now
                 source = request.client.host if request.client else "unknown address"
+                # The path is whatever the stranger sent; keep it short and inside its code span.
+                path = request.url.path[:80].replace("`", "'")
                 try:
                     await request.app.state.messenger.post_plain(
                         cfg.fallback_channel,
-                        f"⚠ Rejected a request to `{request.url.path}` from {source}: "
+                        f"⚠ Rejected a request to `{path}` from {source}: "
                         "unknown credential. Nothing was posted on its behalf.",
                     )
                 except Exception:
