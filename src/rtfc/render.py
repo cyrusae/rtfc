@@ -55,9 +55,19 @@ class Rendered:
     overflow: list[str]  # posted in a thread under the card, in order
 
 
+_ESCAPE = re.compile(r"([\\*_~`|\[\]<>#])")
+# A line that would become a list item (and, if numbered, be renumbered).
+_LIST_START = re.compile(r"^(\s*)(?:([-+])|(\d+)(?=[.)]))")
+
+
+def _unlist(match: re.Match) -> str:
+    indent, bullet, number = match.groups()
+    return f"{indent}\\{bullet}" if bullet else f"{indent}{number}\\"
+
+
 def _plain(text: str) -> str:
     """One line of text shown as-is: no markdown of its own, no line breaks."""
-    return re.sub(r"([\\*_~`|\[\]<>#])", r"\\\1", " ".join(text.split()))
+    return _ESCAPE.sub(r"\\\1", " ".join(text.split()))
 
 
 def _heading(provenance: Provenance, title: str | None) -> str | None:
@@ -68,13 +78,21 @@ def _heading(provenance: Provenance, title: str | None) -> str | None:
     return " · ".join(parts) or None
 
 
-def _body_lines(provenance: Provenance, text: str) -> list[str]:
-    """The text as lines, none longer than a thread message can hold."""
+def _body_lines(provenance: Provenance, text: str, thread: bool = False) -> list[str]:
+    """The text as lines, none longer than a thread message can hold.
+
+    On a card, computed text is verbatim in a code block. In a thread it is
+    reference reading, so it is quoted like everything else there, with its
+    markdown characters escaped so that it still shows exactly as written."""
+    literal = provenance is Provenance.computed
+    size = _CHUNK // 2 if literal and thread else _CHUNK  # escaping can double a line
     lines = [
-        line[i : i + _CHUNK] for line in text.split("\n") for i in range(0, len(line) or 1, _CHUNK)
+        line[i : i + size] for line in text.split("\n") for i in range(0, len(line) or 1, size)
     ]
-    if provenance is Provenance.computed:
+    if literal and not thread:
         return [line.replace("```", "'''") for line in lines]
+    if literal:
+        return ["> " + _LIST_START.sub(_unlist, _ESCAPE.sub(r"\\\1", line)) for line in lines]
     return ["> " + _contained(line) for line in lines]
 
 
@@ -85,9 +103,11 @@ def _contained(line: str) -> str:
     return re.sub(r"^(\s*)(-?#|>)", r"\1\\\2", line)
 
 
-def _wrap(provenance: Provenance, heading: str | None, lines: list[str]) -> str:
+def _wrap(
+    provenance: Provenance, heading: str | None, lines: list[str], thread: bool = False
+) -> str:
     body = "\n".join(lines)
-    if provenance is Provenance.computed:
+    if provenance is Provenance.computed and not thread:
         body = f"```\n{body}\n```"
     return f"{heading}\n{body}" if heading else body
 
@@ -110,12 +130,17 @@ class _Block:
         """The same block as thread messages, split between lines, nothing cut."""
         heading = _heading(self.provenance, self.title)
         groups: list[list[str]] = [[]]
-        for line in _body_lines(self.provenance, self.text):
+        for line in _body_lines(self.provenance, self.text, thread=True):
             if groups[-1] and sum(len(x) + 1 for x in groups[-1]) + len(line) > _CHUNK:
                 groups.append([])
             groups[-1].append(line)
         return [
-            _wrap(self.provenance, heading if i == 0 else f"{heading or '…'} *(continued)*", g)
+            _wrap(
+                self.provenance,
+                heading if i == 0 else f"{heading or '…'} *(continued)*",
+                g,
+                thread=True,
+            )
             for i, g in enumerate(groups)
         ]
 

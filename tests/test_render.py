@@ -104,5 +104,16 @@ def test_a_caller_can_place_a_section_in_the_thread(ask: dict) -> None:
     rendered = render_card(Ask(**ask), "gate")
     assert "clause 1" not in rendered.content and "clause 1" not in rendered.aside
     assert rendered.content.endswith("-# 🧵 In the thread below: **Full text**")
-    assert rendered.overflow == ["**Full text**\n```\nclause 1\n```"]
+    assert rendered.overflow == ["**Full text**\n> clause 1"]
     assert "Moving Kabandha" in rendered.aside  # the why stays on the card
+
+
+def test_computed_text_in_a_thread_is_quoted_but_still_shown_as_written() -> None:
+    from rtfc.contract import Section
+    from rtfc.render import render_thread
+
+    text = "3. *not* italic\n- not a list\n# not a heading\n[x](http://a)"
+    (message,) = render_thread([Section(provenance="computed", text=text)])
+    assert message == (
+        "> 3\\. \\*not\\* italic\n> \\- not a list\n> \\# not a heading\n> \\[x\\](http://a)"
+    )

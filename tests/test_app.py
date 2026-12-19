@@ -93,7 +93,7 @@ def test_thread_post_is_labelled_and_ordered_like_a_card(client, messenger) -> N
     (added,) = messenger.threads
     assert (added["message_id"], added["caller"]) == (7001, "belt")
     first, second = added["messages"]
-    assert first == "**Lot 7**\n```\n$0.04, 12 requests\n```"
+    assert first == "**Lot 7**\n> $0.04, 12 requests"
     assert second == "*agent-written*\n> I think the provider is recovering."
 
 
