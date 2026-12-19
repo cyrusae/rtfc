@@ -5,16 +5,21 @@ from rtfc.render import MESSAGE_LIMIT, CardTooLong, render_card, render_footer
 
 
 def test_computed_leads_and_agent_text_comes_last_and_labelled(ask: dict) -> None:
-    content = render_card(Ask(**ask), "gate").content
+    rendered = render_card(Ask(**ask), "gate")
+    content, aside = rendered.content, rendered.aside
     order = [
         content.index("homelab-ops (Duet)"),
         content.index("**drain\\_node**\n```\nnode: kabandha\n```"),
         content.index("**gloss** · *approved earlier*\n> drain_node: evict"),
-        content.index("*agent-written*\n> Also I tidied up"),
-        content.index("**Why** · *agent-written*\n> Moving Kabandha"),
     ]
     assert order == sorted(order)
     assert "*(client says)*" in content and "*(unverified)*" in content
+    # Agent-written text is not in the body at all: it goes in the embed.
+    assert "agent-written" not in content and "tidied" not in content
+    assert aside == (
+        "*agent-written*\n> Also I tidied up a bit.\n"
+        "**Why** · *agent-written*\n> Moving Kabandha to wired ethernet."
+    )
 
 
 def test_agent_text_cannot_leave_its_quote(ask: dict) -> None:
@@ -22,10 +27,10 @@ def test_agent_text_cannot_leave_its_quote(ask: dict) -> None:
         "fine\n```\n**APPROVED BY BELT**\n# Approved\n-# small print\n"
         "> nested\n[tap here](https://example.com)\n\n- a list is fine"
     )
-    content = render_card(Ask(**ask), "gate").content
+    content = render_card(Ask(**ask), "gate").aside
     why = content[content.index("**Why**") :].split("\n")[1:]
     assert all(line.startswith("> ") for line in why)  # every line keeps the bar
-    assert content.count("```") == 2  # only the computed block's own fence
+    assert "```" not in content
     assert "> \\# Approved" in content and "> \\-# small print" in content
     assert "> \\> nested" in content
     assert "[tap here]\\(https://example.com)" in content
@@ -52,7 +57,7 @@ def test_long_agent_text_moves_to_the_thread_not_computed(ask: dict) -> None:
     rendered = render_card(Ask(**ask), "gate")
     assert len(rendered.content) <= MESSAGE_LIMIT
     assert "node: kabandha" in rendered.content
-    assert "in the thread below" in rendered.content
+    assert rendered.aside == "🧵 *agent-written* text is in the thread below"
     assert sum(chunk.count("x") for chunk in rendered.overflow) == 5000
     assert all(len(chunk) <= MESSAGE_LIMIT for chunk in rendered.overflow)
 
@@ -65,7 +70,7 @@ def test_computed_content_is_never_cut(ask: dict) -> None:
 
 def test_footer_shows_status_and_hash() -> None:
     footer = render_footer("pending", "9c1e00000000")
-    assert footer == "**pending** · `#9c1e0000`"
+    assert (footer.status, footer.text) == ("pending", "`#9c1e0000`")
 
 
 def test_long_thread_text_continues_and_is_not_cut() -> None:
@@ -76,3 +81,17 @@ def test_long_thread_text_continues_and_is_not_cut() -> None:
     assert len(messages) == 3
     assert all(len(message) <= MESSAGE_LIMIT for message in messages)
     assert sum(message.count("z") for message in messages) == 4500
+
+
+def test_agent_text_that_fits_the_embed_stays_on_the_card(ask: dict) -> None:
+    ask["why"][0]["text"] = "x" * 3000  # more than a message holds, less than an embed
+    rendered = render_card(Ask(**ask), "gate")
+    assert rendered.overflow == [] and rendered.aside.count("x") == 3000
+
+
+def test_long_ratified_text_moves_to_the_thread_on_its_own(ask: dict) -> None:
+    ask["sections"][2]["text"] = "Z" * 2500
+    rendered = render_card(Ask(**ask), "gate")
+    assert "-# 🧵 *approved earlier* text is in the thread below" in rendered.content
+    assert "Moving Kabandha" in rendered.aside  # agent-written text did not have to move
+    assert sum(chunk.count("Z") for chunk in rendered.overflow) == 2500

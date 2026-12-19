@@ -21,7 +21,7 @@ def test_ask_is_posted_to_the_callers_channel_with_routable_buttons(client, mess
     assert response.json()["message_id"] == "7001"
     (post,) = messenger.posts
     assert post["channel_id"] == BELT_CHANNEL
-    assert post["footer"].startswith("**pending**")
+    assert post["footer"].status == "pending"
     ref = decode(post["buttons"][0].custom_id)
     assert (ref.caller, ref.request_id, ref.action) == ("belt", "req-42", "approve_once")
     assert ask["content_hash"].startswith(ref.hash_prefix)
@@ -55,7 +55,7 @@ def test_notice_has_no_buttons(client, messenger, ask) -> None:
     notice = {k: v for k, v in ask.items() if k not in ("buttons", "why")} | {"status": "cancelled"}
     assert client.post("/v1/notices", json=notice, headers=BELT).status_code == 201
     assert messenger.posts[0]["buttons"] == []
-    assert messenger.posts[0]["footer"].startswith("**cancelled**")
+    assert messenger.posts[0]["footer"].status == "cancelled"
 
 
 def test_status_update_edits_the_footer_and_can_remove_buttons(client, messenger, ask) -> None:
@@ -69,7 +69,7 @@ def test_status_update_edits_the_footer_and_can_remove_buttons(client, messenger
     assert client.put("/v1/messages/7001/status", json=update, headers=BELT).status_code == 204
     (edit,) = messenger.edits
     assert (edit["message_id"], edit["caller"], edit["buttons"]) == (7001, "belt", [])
-    assert edit["footer"].startswith("**superseded**")
+    assert edit["footer"].status == "superseded"
 
 
 def test_readyz_follows_the_gateway(client, messenger) -> None:

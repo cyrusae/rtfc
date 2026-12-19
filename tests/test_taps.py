@@ -60,8 +60,8 @@ def test_tap_is_forwarded_and_the_callers_answer_becomes_the_footer(config) -> N
     assert seen["body"]["action"] == "resume"
     assert HASH.startswith(seen["body"]["hash_prefix"])
     assert seen["body"]["user_id"] == str(APPROVER)
-    assert edit.footer.startswith("**resumed**")
-    assert "tapped by cyrus" in edit.footer
+    assert edit.footer.status == "resumed"
+    assert "tapped by cyrus" in edit.footer.text
     assert edit.buttons == []
 
 
@@ -79,14 +79,14 @@ def test_if_the_caller_is_down_the_card_says_so_and_keeps_its_buttons(config) ->
         raise httpx.ConnectError("refused")
 
     edit = forward(config, caller)
-    assert "tap not delivered" in edit.footer
-    assert "approved" not in edit.footer
+    assert edit.footer.status == "tap not delivered"
+    assert "approved" not in edit.footer.text
     assert edit.buttons is None
 
 
 def test_a_malformed_answer_counts_as_not_delivered(config) -> None:
     edit = forward(config, lambda request: httpx.Response(200, json={"ok": True}))
-    assert "tap not delivered" in edit.footer and edit.buttons is None
+    assert edit.footer.status == "tap not delivered" and edit.buttons is None
 
 
 def test_an_undelivered_tap_is_shown_as_a_warning_and_a_delivered_one_as_the_caller_says(

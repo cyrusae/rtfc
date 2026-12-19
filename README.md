@@ -38,9 +38,12 @@ A card has a title, requester lines (each marked verified, client-asserted or cl
 | Title and `via <caller>` | bold first line | caller writes the title; plain text only |
 | Requester lines | one line of small print, each part marked *verified*, *client says* or *unverified* | caller supplies, bot marks |
 | `computed` sections | verbatim in a code block, under a bold title | caller, character for character |
-| `ratified` and `fresh` text | prose behind a quote bar, under a label the bot writes: *approved earlier* or *agent-written* | caller; Discord markdown allowed |
-| Footer | an embed: status in bold, expiry, hash prefix, who tapped and when, detail; coloured edge | bot; the caller picks the status text and the colour |
+| `ratified` text | prose behind a quote bar, under the bot's label *approved earlier* | caller; Discord markdown allowed |
+| `fresh` text | in the embed under the message, in smaller type: prose behind a quote bar, under the bot's label *agent-written* | caller; Discord markdown allowed |
+| Status | the last block of the embed: status in bold, then who tapped and when, expiry, hash prefix, detail. The embed's edge is coloured | bot; the caller picks the status text and the colour |
 | Buttons | green first, red second, the rest after | caller chooses labels and colours, bot orders them |
+
+The message body is written once and never edited. A status change rewrites the embed, and the bot copies the agent-written text back from the message itself, so it still keeps no state.
 
 Text behind a quote bar can use bold, italics, lists and code spans. It cannot leave the quote: every line gets the bar, and code fences, headings, nested quotes and masked links are neutralised. So anything on a card that is neither in a code block nor behind a bar was written by the bot.
 
@@ -70,7 +73,7 @@ k8s/            dev manifests for the rtfc-dev namespace
 These are mine and cheap to change now. The first two are listed as open in Notion.
 
 - **Auth on the HTTP side:** one bearer token per caller each way, read from environment variables, with a ClusterIP Service and no Ingress. No NetworkPolicy yet.
-- **Card overflow:** agent-written text moves to a thread first, then ratified text. If the computed content alone is over Discord's 2,000 characters, the bot refuses the card with a 422. It does not continue computed content in the thread.
+- **Card overflow:** each part overflows on its own. Agent-written text moves to a thread when it is over 3,500 characters (the embed's room); ratified text moves when the message body is over 2,000. If the computed content alone is over Discord's 2,000 characters, the bot refuses the card with a 422. It does not continue computed content in the thread.
 - **Taps reach the caller by HTTP callback** to a `tap_url` in the bot's config. The alternative is the caller polling the bot, which would need the bot to hold state.
 - **The card body is message content; the footer is an embed.** Status changes replace only the embed, so the bot can update a card without knowing what was on it. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.
 - **Statuses are free text from the caller**, not an enum. belt and the gate have different ones. The footer colour is a separate field with five fixed values.

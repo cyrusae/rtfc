@@ -14,9 +14,11 @@ How each kind of text is shown:
   headings and masked links are neutralised. So anything not behind a bar or in
   a code block was written by the bot.
 
-A card is two parts. The body (message content) is written once and never
-edited. The footer (an embed) is the only part status changes touch, so the bot
-can update a card without remembering what was on it.
+A card is two parts. The body (message content) holds the title, requester,
+computed and ratified text, in the larger type; it is written once and never
+edited. The embed under it holds agent-written text in smaller type and, below
+that, the status. A status change rewrites the embed, copying the agent-written
+text back from the message itself, so the bot still remembers nothing.
 """
 
 import re
@@ -27,6 +29,7 @@ from .contract import Card, Provenance, Section, Trust
 
 MESSAGE_LIMIT = 2000  # Discord's cap on message content
 SHOWN_HASH_CHARS = 8
+ASIDE_LIMIT = 3500  # the embed's description holds 4,096; an embed 6,000 in all
 _CHUNK = MESSAGE_LIMIT - 200  # room for a label and code fences around a thread message
 
 _TRUST_MARK = {
@@ -47,7 +50,8 @@ class CardTooLong(ValueError):
 
 @dataclass(frozen=True)
 class Rendered:
-    content: str
+    content: str  # the message body: title, requester, computed and ratified text
+    aside: str | None  # agent-written text, shown in the embed above the status
     overflow: list[str]  # posted in a thread under the card, in order
 
 
@@ -142,24 +146,38 @@ def render_card(card: Card, caller: str) -> Rendered:
     blocks = _blocks(card.sections, getattr(card, "why", []))
     in_thread: set[Provenance] = set()
 
-    def assemble() -> str:
-        parts = head + [b.whole() for b in blocks if b.provenance not in in_thread]
-        parts += [f"-# 🧵 *{_LABEL[p]}* text is in the thread below" for p in in_thread]
+    def pointer(provenance: Provenance) -> str:
+        return f"🧵 *{_LABEL[provenance]}* text is in the thread below"
+
+    def body() -> str:
+        parts = head + [
+            b.whole()
+            for b in blocks
+            if b.provenance is not Provenance.fresh and b.provenance not in in_thread
+        ]
+        if Provenance.ratified in in_thread:
+            parts.append("-# " + pointer(Provenance.ratified))
         return "\n".join(parts)
 
-    # Agent-written text is the first to move to the thread, then ratified text.
-    for provenance in (Provenance.fresh, Provenance.ratified):
-        if len(assemble()) <= MESSAGE_LIMIT:
-            break
-        if any(b.provenance is provenance for b in blocks):
-            in_thread.add(provenance)
-    content = assemble()
+    def aside() -> str:
+        if Provenance.fresh in in_thread:
+            return pointer(Provenance.fresh)
+        return "\n".join(b.whole() for b in blocks if b.provenance is Provenance.fresh)
+
+    # Each part overflows on its own: agent-written text out of the embed,
+    # ratified text out of the body. Computed text is never moved.
+    if len(aside()) > ASIDE_LIMIT:
+        in_thread.add(Provenance.fresh)
+    if len(body()) > MESSAGE_LIMIT and any(b.provenance is Provenance.ratified for b in blocks):
+        in_thread.add(Provenance.ratified)
+    content = body()
     if len(content) > MESSAGE_LIMIT:
         raise CardTooLong(
             f"computed content needs {len(content)} characters; a card holds {MESSAGE_LIMIT}"
         )
+    # In the thread, ratified text still comes before agent-written text.
     overflow = [m for b in blocks if b.provenance in in_thread for m in b.messages()]
-    return Rendered(content=content, overflow=overflow)
+    return Rendered(content=content, aside=aside() or None, overflow=overflow)
 
 
 def render_thread(sections: list[Section]) -> list[str]:
@@ -173,6 +191,15 @@ def _stamp(when: datetime) -> str:
     return f"<t:{int(when.timestamp())}:t>"
 
 
+@dataclass(frozen=True)
+class Footer:
+    """The mechanical footer: the status, and under it expiry, hash prefix, who
+    tapped and when, and the caller's detail."""
+
+    status: str
+    text: str
+
+
 def render_footer(
     status: str,
     hash_prefix: str,
@@ -181,15 +208,14 @@ def render_footer(
     expires_at: datetime | None = None,
     tapped_by: str | None = None,
     tapped_at: datetime | None = None,
-) -> str:
-    """The mechanical footer: status, expiry, hash prefix, who tapped and when."""
-    first = [f"**{status}**"]
-    if expires_at:
-        first.append(f"expires {_stamp(expires_at)}")
+) -> Footer:
+    first = [f"expires {_stamp(expires_at)}"] if expires_at else []
     first.append(f"`#{hash_prefix[:SHOWN_HASH_CHARS]}`")
-    lines = [" · ".join(first)]
     if tapped_by:
-        lines.append(f"tapped by {tapped_by}" + (f" at {_stamp(tapped_at)}" if tapped_at else ""))
+        first.insert(
+            0, f"tapped by {_plain(tapped_by)}" + (f" at {_stamp(tapped_at)}" if tapped_at else "")
+        )
+    lines = [" · ".join(first)]
     if detail:
         lines.append(detail)
-    return "\n".join(lines)
+    return Footer(status, "\n".join(lines))

@@ -21,6 +21,7 @@ from . import telemetry
 from .config import Config
 from .contract import Posted
 from .messenger import ButtonSpec, MessageNotFound
+from .render import Footer
 from .taps import Refusal, check_tap, forward_tap
 
 log = logging.getLogger(__name__)
@@ -60,8 +61,16 @@ _COLOUR = {
 }
 
 
-def _embed(footer: str, owner_mark: str, tone: str) -> discord.Embed:
-    return discord.Embed(description=footer, colour=_COLOUR[tone]).set_footer(text=owner_mark)
+def _embed(aside: str | None, footer: Footer, owner_mark: str, tone: str) -> discord.Embed:
+    """Agent-written text, then the status as a field under it."""
+    embed = discord.Embed(description=aside, colour=_COLOUR[tone])
+    embed.add_field(name=footer.status, value=footer.text, inline=False)
+    return embed.set_footer(text=owner_mark)
+
+
+def _aside(message: discord.Message) -> str | None:
+    """The agent-written text already on a card, to carry over a status change."""
+    return message.embeds[0].description if message.embeds else None
 
 
 class Gateway(discord.Client):
@@ -90,7 +99,8 @@ class Gateway(discord.Client):
         caller: str,
         request_id: str,
         content: str,
-        footer: str,
+        aside: str | None,
+        footer: Footer,
         tone: str,
         buttons: list[ButtonSpec],
         overflow: list[str],
@@ -98,7 +108,9 @@ class Gateway(discord.Client):
         channel = self.get_partial_messageable(channel_id)
         kwargs = {"view": view} if (view := _view(buttons)) else {}
         message = await channel.send(
-            content=content, embed=_embed(footer, _owner_mark(caller, request_id), tone), **kwargs
+            content=content,
+            embed=_embed(aside, footer, _owner_mark(caller, request_id), tone),
+            **kwargs,
         )
         thread_id = None
         if overflow:
@@ -120,13 +132,13 @@ class Gateway(discord.Client):
         message_id: int,
         *,
         caller: str,
-        footer: str,
+        footer: Footer,
         tone: str,
         buttons: list[ButtonSpec] | None,
     ) -> None:
         message, mark = await self._own_card(channel_id, message_id, caller)
         kwargs = {} if buttons is None else {"view": _view(buttons)}
-        await message.edit(embed=_embed(footer, mark, tone), **kwargs)
+        await message.edit(embed=_embed(_aside(message), footer, mark, tone), **kwargs)
 
     async def append_thread(
         self, channel_id: int, message_id: int, *, caller: str, messages: list[str]
@@ -214,5 +226,5 @@ class Gateway(discord.Client):
         )
         kwargs = {} if result.buttons is None else {"view": _view(result.buttons)}
         await interaction.edit_original_response(
-            embed=_embed(result.footer, mark, result.tone), **kwargs
+            embed=_embed(_aside(message), result.footer, mark, result.tone), **kwargs
         )

@@ -17,7 +17,7 @@ from .config import Caller, Config
 from .contract import Outcome, Tap
 from .custom_id import ButtonRef, decode
 from .messenger import ButtonSpec, button_specs
-from .render import render_footer
+from .render import Footer, render_footer
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ class AcceptedTap:
 
 @dataclass(frozen=True)
 class FooterEdit:
-    footer: str
+    footer: Footer
     buttons: list[ButtonSpec] | None  # None keeps the buttons as they are
     tone: str
 

@@ -168,7 +168,7 @@ def test_the_log_records_what_was_shown_but_spans_do_not(config, messenger, ask)
     finally:
         records.removeHandler(handler)
     card, tap = handler.by_event["card_posted"], handler.by_event["tap"]
-    assert "FREE-TEXT-WHY" in card["content"]
+    assert "FREE-TEXT-WHY" in card["aside"] and "node: kabandha" in card["content"]
     assert card["buttons"] == ["approve_once: Approve once", "deny: Deny"]
     assert card["request_id"] == "req-42"
     assert (tap["action"], tap["user_name"]) == ("resume", "cyrus")

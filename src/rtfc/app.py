@@ -126,6 +126,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 caller=who.name,
                 request_id=card.request_id,
                 content=rendered.content,
+                aside=rendered.aside,
                 footer=render_footer(
                     status, hash_prefix(card.content_hash), expires_at=card.expires_at
                 ),
@@ -150,6 +151,7 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             thread_id=posted.thread_id,
             status=status,
             content=rendered.content,
+            aside=rendered.aside,
             overflow=rendered.overflow,
             buttons=[f"{b.action}: {b.label}" for b in buttons],
         )

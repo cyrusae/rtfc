@@ -9,6 +9,7 @@ from typing import Protocol
 
 from .contract import Button, Posted
 from .custom_id import encode
+from .render import Footer
 
 
 @dataclass(frozen=True)
@@ -47,7 +48,8 @@ class Messenger(Protocol):
         caller: str,
         request_id: str,
         content: str,
-        footer: str,
+        aside: str | None,
+        footer: Footer,
         tone: str,
         buttons: list[ButtonSpec],
         overflow: list[str],
@@ -59,7 +61,7 @@ class Messenger(Protocol):
         message_id: int,
         *,
         caller: str,
-        footer: str,
+        footer: Footer,
         tone: str,
         buttons: list[ButtonSpec] | None,
     ) -> None:
