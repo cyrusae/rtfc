@@ -97,6 +97,7 @@ class _Block:
     provenance: Provenance
     title: str | None
     text: str
+    in_thread: bool = False  # the caller asked for it to go in the thread
 
     def whole(self) -> str:
         return _wrap(
@@ -126,7 +127,11 @@ def _blocks(sections: list[Section], why: list = ()) -> list[_Block]:
         block
         for provenance in Provenance
         for block in [
-            *(_Block(provenance, s.title, s.text) for s in sections if s.provenance is provenance),
+            *(
+                _Block(provenance, s.title, s.text, s.place == "thread")
+                for s in sections
+                if s.provenance is provenance
+            ),
             *(_Block(provenance, "Why", w.text) for w in why if w.provenance is provenance),
         ]
     ]
@@ -146,7 +151,10 @@ def render_card(card: Card, caller: str, mention: list[int] = ()) -> Rendered:
                 for line in card.requester
             )
         )
-    blocks = _blocks(card.sections, getattr(card, "why", []))
+    every = _blocks(card.sections, getattr(card, "why", []))
+    # Sections the caller placed in the thread (a protocol's full text, say).
+    placed = [b for b in every if b.in_thread]
+    blocks = [b for b in every if not b.in_thread]
     in_thread: set[Provenance] = set()
 
     def pointer(provenance: Provenance) -> str:
@@ -160,6 +168,9 @@ def render_card(card: Card, caller: str, mention: list[int] = ()) -> Rendered:
         ]
         if Provenance.ratified in in_thread:
             parts.append("-# " + pointer(Provenance.ratified))
+        if placed:
+            titles = ", ".join(f"**{_plain(b.title)}**" if b.title else "more" for b in placed)
+            parts.append(f"-# 🧵 In the thread below: {titles}")
         return "\n".join(parts)
 
     def aside() -> str:
@@ -179,7 +190,7 @@ def render_card(card: Card, caller: str, mention: list[int] = ()) -> Rendered:
             f"computed content needs {len(content)} characters; a card holds {MESSAGE_LIMIT}"
         )
     # In the thread, ratified text still comes before agent-written text.
-    overflow = [m for b in blocks if b.provenance in in_thread for m in b.messages()]
+    overflow = [m for b in every if b.in_thread or b.provenance in in_thread for m in b.messages()]
     return Rendered(content=content, aside=aside() or None, overflow=overflow)
 
 

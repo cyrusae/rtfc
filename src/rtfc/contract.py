@@ -37,6 +37,10 @@ class Section(BaseModel):
     provenance: Provenance
     text: str = Field(min_length=1)
     title: str | None = None
+    # "thread" posts the section under the card, not on it, and the card says so
+    # by title. For long reference text such as a protocol being registered. The
+    # caller's hash should still cover it: a tap approves the thread's text too.
+    place: Literal["card", "thread"] = "card"
 
 
 class WhyPart(BaseModel):

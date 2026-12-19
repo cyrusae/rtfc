@@ -74,6 +74,7 @@ k8s/            dev manifests for the rtfc-dev namespace
 These are mine and cheap to change now. The first two are listed as open in Notion.
 
 - **Auth on the HTTP side:** one bearer token per caller each way, read from environment variables, with a ClusterIP Service and no Ingress. No NetworkPolicy yet.
+- **Sections placed in the thread:** a section with `"place": "thread"` is posted under the card in the same call, and the card lists it by title. This is for long reference text, such as a protocol being registered: the card carries the computed terms and a short why, the thread the full text. A why cannot be placed in the thread. The thread stays open for later posts, so a registered protocol's card can collect each use of it.
 - **Card overflow:** each part overflows on its own. Agent-written text moves to a thread when it is over 3,500 characters (the embed's room); ratified text moves when the message body is over 2,000. If the computed content alone is over Discord's 2,000 characters, the bot refuses the card with a 422. It does not continue computed content in the thread.
 - **Taps reach the caller by HTTP callback** to a `tap_url` in the bot's config. The alternative is the caller polling the bot, which would need the bot to hold state.
 - **The card body is message content; the footer is an embed.** Status changes replace only the embed, so the bot can update a card without knowing what was on it. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.

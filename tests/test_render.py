@@ -95,3 +95,14 @@ def test_long_ratified_text_moves_to_the_thread_on_its_own(ask: dict) -> None:
     assert "-# 🧵 *approved earlier* text is in the thread below" in rendered.content
     assert "Moving Kabandha" in rendered.aside  # agent-written text did not have to move
     assert sum(chunk.count("Z") for chunk in rendered.overflow) == 2500
+
+
+def test_a_caller_can_place_a_section_in_the_thread(ask: dict) -> None:
+    ask["sections"].append(
+        {"provenance": "computed", "title": "Full text", "text": "clause 1", "place": "thread"}
+    )
+    rendered = render_card(Ask(**ask), "gate")
+    assert "clause 1" not in rendered.content and "clause 1" not in rendered.aside
+    assert rendered.content.endswith("-# 🧵 In the thread below: **Full text**")
+    assert rendered.overflow == ["**Full text**\n```\nclause 1\n```"]
+    assert "Moving Kabandha" in rendered.aside  # the why stays on the card
