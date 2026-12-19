@@ -99,6 +99,7 @@ class Gateway(discord.Client):
         caller: str,
         request_id: str,
         content: str,
+        mention: list[int],
         aside: str | None,
         footer: Footer,
         tone: str,
@@ -109,6 +110,10 @@ class Gateway(discord.Client):
         kwargs = {"view": view} if (view := _view(buttons)) else {}
         message = await channel.send(
             content=content,
+            # Only the approvers the bot chose can be pinged, whatever the text says.
+            allowed_mentions=discord.AllowedMentions(
+                everyone=False, roles=False, users=[discord.Object(id=u) for u in mention]
+            ),
             embed=_embed(aside, footer, _owner_mark(caller, request_id), tone),
             **kwargs,
         )

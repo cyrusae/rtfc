@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from rtfc.app import create_app
 from rtfc.custom_id import decode
 
-from .conftest import BELT_CHANNEL, FALLBACK_CHANNEL
+from .conftest import APPROVER, BELT_CHANNEL, FALLBACK_CHANNEL
 
 BELT = {"Authorization": "Bearer belt-token"}
 
@@ -132,3 +132,22 @@ def test_footer_colour_is_pending_for_an_ask_and_the_callers_choice_after(
     }
     client.put("/v1/messages/7001/status", json=update, headers=BELT)
     assert messenger.edits[-1]["tone"] == "bad"
+
+
+def test_an_ask_pings_the_channels_approvers_and_a_notice_pings_nobody(
+    client, messenger, ask
+) -> None:
+    client.post("/v1/asks", json=ask, headers=BELT)
+    post = messenger.posts[-1]
+    assert post["mention"] == [APPROVER]
+    assert post["content"].split("\n")[0].endswith(f"via `belt` · <@{APPROVER}>")
+
+    ask["title"] = "<@999> @everyone"  # a caller cannot add pings of its own
+    client.post("/v1/asks", json=ask, headers=BELT)
+    assert messenger.posts[-1]["mention"] == [APPROVER]
+    assert "\\<@999\\>" in messenger.posts[-1]["content"]
+
+    notice = {k: v for k, v in ask.items() if k not in ("why", "buttons")}
+    client.post("/v1/notices", json=notice, headers=BELT)
+    post = messenger.posts[-1]
+    assert post["mention"] == [] and post["content"].split("\n")[0].endswith("via `belt`")

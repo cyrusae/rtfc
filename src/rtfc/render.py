@@ -132,8 +132,11 @@ def _blocks(sections: list[Section], why: list = ()) -> list[_Block]:
     ]
 
 
-def render_card(card: Card, caller: str) -> Rendered:
-    head = [f"**{_plain(card.title)}** · via `{caller}`"]
+def render_card(card: Card, caller: str, mention: list[int] = ()) -> Rendered:
+    """`mention` is the user IDs to ping, for a card that needs a tap. They go on
+    the first line: only a mention in the message body sends a notification."""
+    first = f"**{_plain(card.title)}** · via `{caller}`"
+    head = [" · ".join([first, *(f"<@{user_id}>" for user_id in mention)])]
     if card.requester:
         # Small print, one line: who is asking, and how far each part is vouched for.
         head.append(

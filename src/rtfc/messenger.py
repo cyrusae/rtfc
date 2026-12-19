@@ -48,6 +48,7 @@ class Messenger(Protocol):
         caller: str,
         request_id: str,
         content: str,
+        mention: list[int],
         aside: str | None,
         footer: Footer,
         tone: str,

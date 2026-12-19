@@ -47,6 +47,9 @@ class Config:
         """A known caller with no channel mapped goes to the fallback channel."""
         return caller.channel if caller.channel is not None else self.fallback_channel
 
+    def approvers_in(self, channel_id: int) -> list[int]:
+        return sorted(self.approvers.get(channel_id, ()))
+
     def may_approve(self, channel_id: int, user_id: int) -> bool:
         return user_id in self.approvers.get(channel_id, frozenset())
 

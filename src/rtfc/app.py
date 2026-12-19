@@ -111,21 +111,26 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             kind=kind, request_id=card.request_id, hash_prefix=hash_prefix(card.content_hash)
         )
 
+        # An ask needs a tap, so it pings the people who can give one. Notices do not.
+        channel = cfg.channel_for(who)
+        mention = cfg.approvers_in(channel) if kind == "ask" else []
+
         def count(outcome: str) -> None:
             telemetry.CARDS.add(1, {"caller": who.name, "kind": kind, "outcome": outcome})
 
         try:
-            rendered = render_card(card, who.name)
+            rendered = render_card(card, who.name, mention)
         except CardTooLong as error:
             count("too_long")
             raise HTTPException(422, str(error)) from error
         buttons = getattr(card, "buttons", [])
         try:
             posted = await request.app.state.messenger.post(
-                cfg.channel_for(who),
+                channel,
                 caller=who.name,
                 request_id=card.request_id,
                 content=rendered.content,
+                mention=mention,
                 aside=rendered.aside,
                 footer=render_footer(
                     status, hash_prefix(card.content_hash), expires_at=card.expires_at

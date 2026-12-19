@@ -36,6 +36,7 @@ A card has a title, requester lines (each marked verified, client-asserted or cl
 | Part | Shown as | Who controls it |
 |---|---|---|
 | Title and `via <caller>` | bold first line | caller writes the title; plain text only |
+| Mentions | on an ask, the channel's approvers are pinged at the end of the first line; a notice pings nobody | bot; nothing a caller writes can ping anyone |
 | Requester lines | one line of small print, each part marked *verified*, *client says* or *unverified* | caller supplies, bot marks |
 | `computed` sections | verbatim in a code block, under a bold title | caller, character for character |
 | `ratified` text | prose behind a quote bar, under the bot's label *approved earlier* | caller; Discord markdown allowed |
