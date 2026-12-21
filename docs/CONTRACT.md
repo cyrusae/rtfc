@@ -44,6 +44,7 @@ tap_token_env = "RTFC_TAP_TOKEN_BELT"  # the bot presents this to you
 | `POST /v1/notices` | Posts a card with no buttons; pings nobody | 201 `Posted` |
 | `PUT /v1/messages/{message_id}/status` | Changes a card's status block, and optionally its buttons | 204 |
 | `POST /v1/messages/{message_id}/thread` | Adds text to the card's thread, creating it if needed | 201 `ThreadPosted` |
+| `POST /v1/asks/preview`, `POST /v1/notices/preview` | Returns what would be posted and its length; posts nothing | 200 `Preview` |
 | `POST {tap_url}` (bot → you) | Delivers a tap | you answer 200 `Outcome` |
 
 `Posted` is `{channel_id, message_id, thread_id}`. Store it with the request: the status and thread calls need `channel_id` and `message_id`. All IDs are strings.
@@ -95,7 +96,7 @@ This works for a few minutes after the first attempt, which is how long Discord 
 | `content_hash` | 12–128 lowercase hex characters. Hash everything the person is approving, including text you place in the thread. The first 12 characters travel in each button; 8 are shown. |
 | `title` | Up to 100 characters, shown as plain text. |
 | `requester` | Who is asking, as label/value lines. Shown, never interpreted. |
-| `sections` | The content. Each has a `provenance`, a `text`, an optional `title`, and an optional `place`. |
+| `sections` | The content. Each has a `provenance`, exactly one of `text`, `facts` or `rows`, an optional `title`, and an optional `place`. |
 | `why` | Required on an ask, at least one part; optional on a notice. Each part is `ratified` or `fresh`. |
 | `buttons` | 1–5 on an ask. `action` is 1–24 characters of `a-z`, `0-9`, `_` and is what you get back. |
 | `expires_at` | Optional. Shown on the card. The bot does not act on it. |
@@ -117,6 +118,39 @@ The bot enforces the layout, not the truth. If you tag an agent's sentence as `c
 
 `ratified` and `fresh` text may use Discord markdown: bold, italics, lists, code spans. It cannot escape its quote, start a heading, hide a link behind other text, or ping anyone.
 
+### Facts and rows: computed content that is not a code block
+
+A code block is right when every character matters: a verbatim call, a diff line such as `max_tokens 512 → 1024`. For a summary or a list it reads heavily. A `computed` section can carry `facts` or `rows` instead of `text`, and the bot formats them.
+
+```json
+{"provenance": "computed", "title": "Plan", "facts": [
+  {"label": "Project", "value": "grounding-gap", "role": "id"},
+  {"label": "Ceiling", "value": "$0.01", "role": "money", "note": "allocations $0.00"}
+]}
+```
+
+```json
+{"provenance": "computed", "title": "Lots", "rows": [
+  {"title": "claude-haiku-5.5-none", "facts": [
+    {"value": "anthropic/claude-haiku-5.5", "role": "id"},
+    {"value": "2,930 items"},
+    {"value": "$2.50", "role": "money"}
+  ]}
+]}
+```
+
+| | Shown as |
+|---|---|
+| A fact | One line: the label in italics, then the value, then the note |
+| A row | One bullet: the title in bold, then its facts separated by ` · ` |
+| `role: "money"` | The value in bold |
+| `role: "id"` | The value as a code span. For names that must match exactly. |
+| `role: "plain"` (default) | The value as plain text |
+
+You say what a value is and the bot decides how that looks. Send no markup: every label, value, note and title is escaped, so asterisks and backticks show as themselves. Facts and rows have no quote bar. On a card, a bar means a person or an agent wrote the text; no bar means code produced it.
+
+Limits: 40 facts or 60 rows in a section, 6 facts in a row; a label is up to 30 characters, a value 80, a note 120, a row title 80. Facts and rows are for `computed` sections only. They look the same in a thread as on a card, and a long list continues in the next thread message between rows.
+
 ### Requester trust
 
 | `trust` | Means | Shown as |
@@ -132,9 +166,11 @@ The bot enforces the layout, not the truth. If you tag an agent's sentence as `c
 | Message body (title, requester, `computed`, `ratified`) | 2,000 characters | `ratified` text moves to the thread. If the `computed` content alone is too long, the ask is refused with a 422: the bot never cuts or moves it. |
 | Embed (`fresh`) | about 3,500 characters | All `fresh` text moves to the thread, and the card says so. |
 
+Formatting adds characters: a bold value costs 4, a code span 2, a bullet 2, and each escaped character 1. To know whether a card fits before sending it, `POST /v1/asks/preview` or `POST /v1/notices/preview` with the same body. Nothing is posted. The answer has the card as it would be sent (`content`, `aside`, `thread`) and `body_chars` against `body_limit`; a card that would be refused gets the same 422.
+
 To put something in the thread on purpose, give the section `"place": "thread"`. The card lists it by title and the thread is created in the same call. Use this for long reference text, such as the full text of a protocol: terms and a short why on the card, the text below it. A why cannot be placed in the thread.
 
-In a thread everything is shown as quoted prose, including `computed` text, which is escaped so that it still reads exactly as written.
+In a thread, text is shown as quoted prose, including `computed` text, which is escaped so that it still reads exactly as written. Facts and rows look as they do on a card.
 
 ### Buttons
 

@@ -180,3 +180,17 @@ def test_a_card_can_reply_to_one_of_the_callers_own(client, messenger, ask) -> N
     messenger.missing = True  # the gateway says it is not this caller's card
     response = client.post("/v1/asks", json={**ask, "reply_to": "42"}, headers=BELT)
     assert response.status_code == 404
+
+
+def test_preview_says_what_would_be_posted_and_posts_nothing(client, messenger, ask) -> None:
+    response = client.post("/v1/asks/preview", json=ask, headers=BELT)
+    preview = response.json()
+    assert response.status_code == 200 and messenger.posts == []
+    assert preview["body_chars"] == len(preview["content"]) and preview["body_limit"] == 2000
+    assert f"<@{APPROVER}>" in preview["content"]  # counted as it would be sent
+
+    client.post("/v1/asks", json=ask, headers=BELT)
+    assert messenger.posts[0]["content"] == preview["content"]
+
+    ask["sections"][1]["text"] = "y" * 5000
+    assert client.post("/v1/asks/preview", json=ask, headers=BELT).status_code == 422

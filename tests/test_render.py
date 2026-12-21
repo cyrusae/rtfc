@@ -118,3 +118,91 @@ def test_computed_text_in_a_thread_is_quoted_but_still_shown_as_written() -> Non
     assert message == (
         "> 3\\. \\*not\\* italic\n> \\- not a list\n> \\# not a heading\n> \\[x\\](http://a)"
     )
+
+
+PLAN = {
+    "provenance": "computed",
+    "title": "Plan",
+    "facts": [
+        {"label": "Project", "value": "grounding-gap", "role": "id"},
+        {"label": "Ceiling", "value": "$0.01", "role": "money", "note": "allocations $0.00"},
+        {"label": "Sent as", "value": "3 flex", "note": "(flex assumed at half price)"},
+    ],
+}
+LOTS = {
+    "provenance": "computed",
+    "title": "Lots",
+    "rows": [
+        {
+            "title": "claude-haiku-5.5-none",
+            "facts": [
+                {"value": "anthropic/claude-haiku-5.5", "role": "id"},
+                {"value": "2,930 items"},
+                {"value": "$2.50", "role": "money"},
+            ],
+        },
+        {"title": "gpt-6-luna-none"},
+    ],
+}
+
+
+def test_facts_and_rows_are_formatted_by_the_bot(ask: dict) -> None:
+    ask["sections"] = [PLAN, LOTS]
+    content = render_card(Ask(**ask), "gate").content
+    assert (
+        "**Plan**\n"
+        "*Project* `grounding-gap`\n"
+        "*Ceiling* **$0.01** allocations $0.00\n"
+        "*Sent as* 3 flex (flex assumed at half price)\n"
+        "**Lots**\n"
+        "- **claude-haiku-5.5-none** · `anthropic/claude-haiku-5.5` · 2,930 items · **$2.50**\n"
+        "- **gpt-6-luna-none**"
+    ) in content
+    assert "```" not in content
+
+
+def test_nothing_a_caller_puts_in_a_fact_becomes_markup(ask: dict) -> None:
+    ask["sections"] = [
+        {
+            "provenance": "computed",
+            "facts": [
+                {
+                    "label": "*x*",
+                    "value": "a`b\n# c",
+                    "role": "id",
+                    "note": "**bold** [l](http://a)",
+                },
+                {"value": "**9** <@1>", "role": "money"},
+            ],
+        }
+    ]
+    content = render_card(Ask(**ask), "gate").content
+    assert "*\\*x\\** `a'b # c` \\*\\*bold\\*\\* \\[l\\](http://a)" in content
+    assert "**\\*\\*9\\*\\* \\<@1\\>**" in content
+
+
+def test_rows_look_the_same_in_a_thread_and_split_between_rows(ask: dict) -> None:
+    from rtfc.contract import Section
+    from rtfc.render import render_thread
+
+    rows = [{"title": f"lot-{i}", "facts": [{"value": "x" * 70}]} for i in range(60)]
+    messages = render_thread([Section(provenance="computed", title="Lots", rows=rows)])
+    assert len(messages) > 1 and all(len(m) <= MESSAGE_LIMIT for m in messages)
+    assert messages[0].startswith("**Lots**\n- **lot-0** · ")
+    assert messages[1].startswith("**Lots** *(continued)*\n- **lot-")
+    assert sum(m.count("- **lot-") for m in messages) == 60
+    assert ">" not in messages[0]  # no quote bar: code produced this
+
+
+def test_a_section_has_exactly_one_shape_and_prose_cannot_be_facts() -> None:
+    from pydantic import ValidationError
+
+    from rtfc.contract import Section
+
+    for bad in (
+        {"provenance": "computed"},
+        {"provenance": "computed", "text": "a", "facts": PLAN["facts"]},
+        {"provenance": "fresh", "facts": PLAN["facts"]},
+    ):
+        with pytest.raises(ValidationError):
+            Section(**bad)

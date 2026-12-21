@@ -23,10 +23,26 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from . import config as config_module
 from . import telemetry
 from .config import Caller, Config
-from .contract import Ask, Card, Notice, Posted, StatusUpdate, ThreadPost, ThreadPosted
+from .contract import (
+    Ask,
+    Card,
+    Notice,
+    Posted,
+    Preview,
+    StatusUpdate,
+    ThreadPost,
+    ThreadPosted,
+)
 from .custom_id import hash_prefix
 from .messenger import MessageNotFound, Messenger, button_specs
-from .render import CardTooLong, render_card, render_footer, render_thread
+from .render import (
+    ASIDE_LIMIT,
+    MESSAGE_LIMIT,
+    CardTooLong,
+    render_card,
+    render_footer,
+    render_thread,
+)
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +193,33 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             buttons=[f"{b.action}: {b.label}" for b in buttons],
         )
         return posted
+
+    def preview(request: Request, who: Caller, card: Card) -> Preview:
+        cfg: Config = request.app.state.config
+        mention = cfg.approvers_in(cfg.channel_for(who)) if isinstance(card, Ask) else []
+        try:
+            rendered = render_card(card, who.name, mention)
+        except CardTooLong as error:
+            raise HTTPException(422, str(error)) from error
+        return Preview(
+            content=rendered.content,
+            aside=rendered.aside,
+            thread=rendered.overflow,
+            body_chars=len(rendered.content),
+            body_limit=MESSAGE_LIMIT,
+            aside_chars=len(rendered.aside or ""),
+            aside_limit=ASIDE_LIMIT,
+        )
+
+    @app.post("/v1/asks/preview")
+    def preview_ask(request: Request, who: AuthedCaller, ask: Ask) -> Preview:
+        """What this ask would look like and how long it is. Posts nothing."""
+        return preview(request, who, ask)
+
+    @app.post("/v1/notices/preview")
+    def preview_notice(request: Request, who: AuthedCaller, notice: Notice) -> Preview:
+        """What this notice would look like and how long it is. Posts nothing."""
+        return preview(request, who, notice)
 
     @app.post("/v1/asks", status_code=201)
     async def post_ask(request: Request, who: AuthedCaller, ask: Ask) -> Posted:

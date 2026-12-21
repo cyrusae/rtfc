@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 # These bounds exist so a button's custom_id always fits Discord's 100 characters
 # (see custom_id.py). A UUID fits in a request ID.
@@ -35,14 +35,46 @@ class Trust(StrEnum):
     claimed = "claimed"  # asserted by the model itself
 
 
+class Fact(BaseModel):
+    """One labelled value. The caller says what the value is; the bot decides how
+    that looks, so the caller never sends markup and every part is escaped."""
+
+    value: str = Field(min_length=1, max_length=80)
+    label: str | None = Field(default=None, min_length=1, max_length=30)
+    # money is shown bold, id (a name that must match exactly) as a code span.
+    role: Literal["plain", "money", "id"] = "plain"
+    note: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class Row(BaseModel):
+    """One item in a list: a name and a few facts about it, shown on one bullet."""
+
+    title: str = Field(min_length=1, max_length=80)
+    facts: list[Fact] = Field(default=[], max_length=6)
+
+
 class Section(BaseModel):
+    """Exactly one of text, facts or rows. Text is the default and, when computed,
+    is shown verbatim in a code block: use it where every character matters.
+    Facts and rows are for computed summaries and lists, and are formatted."""
+
     provenance: Provenance
-    text: str = Field(min_length=1)
+    text: str | None = Field(default=None, min_length=1)
+    facts: list[Fact] | None = Field(default=None, min_length=1, max_length=40)
+    rows: list[Row] | None = Field(default=None, min_length=1, max_length=60)
     title: str | None = None
     # "thread" posts the section under the card, not on it, and the card says so
     # by title. For long reference text such as a protocol being registered. The
     # caller's hash should still cover it: a tap approves the thread's text too.
     place: Literal["card", "thread"] = "card"
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> "Section":
+        if sum(x is not None for x in (self.text, self.facts, self.rows)) != 1:
+            raise ValueError("a section has exactly one of text, facts or rows")
+        if self.text is None and self.provenance is not Provenance.computed:
+            raise ValueError("facts and rows are for computed sections; prose goes in text")
+        return self
 
 
 class WhyPart(BaseModel):
@@ -109,6 +141,19 @@ class Posted(BaseModel):
     channel_id: Snowflake
     message_id: str
     thread_id: str | None = None
+
+
+class Preview(BaseModel):
+    """Returned by the preview calls: what would be posted, and how long it is.
+    Nothing is posted and nobody is pinged."""
+
+    content: str
+    aside: str | None
+    thread: list[str]
+    body_chars: int
+    body_limit: int
+    aside_chars: int
+    aside_limit: int
 
 
 class Outcome(BaseModel):

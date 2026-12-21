@@ -8,6 +8,10 @@ computed and the bot cannot tell.
 How each kind of text is shown:
 
 - Computed text is verbatim, in a code block.
+- Computed facts and rows are formatted by the bot from escaped parts: a label
+  in italics, money in bold, an identifier as a code span, a row as a bullet.
+  The caller sends no markup, so these too show only what the caller's code put
+  there. They have no quote bar: a bar means a person or an agent wrote it.
 - Ratified and agent-written text is prose behind a quote bar, under a label
   the bot writes. It may use Discord markdown (bold, italics, lists, code
   spans). It cannot leave the quote: every line gets the bar, and code fences,
@@ -25,7 +29,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from .contract import Card, Provenance, Section, Trust
+from .contract import Card, Fact, Provenance, Section, Trust
 
 MESSAGE_LIMIT = 2000  # Discord's cap on message content
 SHOWN_HASH_CHARS = 8
@@ -105,44 +109,66 @@ def _contained(line: str) -> str:
     return re.sub(r"^(\s*)(-?#|>)", r"\1\\\2", line)
 
 
-def _wrap(
-    provenance: Provenance, heading: str | None, lines: list[str], thread: bool = False
-) -> str:
-    body = "\n".join(lines)
-    if provenance is Provenance.computed and not thread:
-        body = f"```\n{body}\n```"
-    return f"{heading}\n{body}" if heading else body
+def _fact(fact: Fact) -> str:
+    """`*label* value note`, with the value shown according to its role."""
+    if fact.role == "id":
+        value = "`" + " ".join(fact.value.replace("`", "'").split()) + "`"
+    elif fact.role == "money":
+        value = f"**{_plain(fact.value)}**"
+    else:
+        value = _plain(fact.value)
+    parts = [f"*{_plain(fact.label)}*" if fact.label else None, value]
+    parts.append(_plain(fact.note) if fact.note else None)
+    return " ".join(part for part in parts if part)
+
+
+def _formatted(section: Section) -> tuple[str, ...] | None:
+    """Facts as one line each; rows as one bullet each. None for a text section."""
+    if section.facts is not None:
+        return tuple(_fact(fact) for fact in section.facts)
+    if section.rows is not None:
+        return tuple(
+            "- " + " · ".join([f"**{_plain(row.title)}**", *(_fact(f) for f in row.facts)])
+            for row in section.rows
+        )
+    return None
 
 
 @dataclass(frozen=True)
 class _Block:
     provenance: Provenance
     title: str | None
-    text: str
+    text: str | None
     in_thread: bool = False  # the caller asked for it to go in the thread
+    formatted: tuple[str, ...] | None = None  # facts or rows, already rendered
+
+    def _lines(self, thread: bool) -> list[str]:
+        if self.formatted is None:
+            return _body_lines(self.provenance, self.text, thread)
+        # Formatted lines look the same on a card and in a thread.
+        return [
+            line[i : i + _CHUNK] for line in self.formatted for i in range(0, len(line), _CHUNK)
+        ]
+
+    def _wrap(self, heading: str | None, lines: list[str], thread: bool) -> str:
+        body = "\n".join(lines)
+        if self.formatted is None and self.provenance is Provenance.computed and not thread:
+            body = f"```\n{body}\n```"
+        return f"{heading}\n{body}" if heading else body
 
     def whole(self) -> str:
-        return _wrap(
-            self.provenance,
-            _heading(self.provenance, self.title),
-            _body_lines(self.provenance, self.text),
-        )
+        return self._wrap(_heading(self.provenance, self.title), self._lines(False), False)
 
     def messages(self) -> list[str]:
         """The same block as thread messages, split between lines, nothing cut."""
         heading = _heading(self.provenance, self.title)
         groups: list[list[str]] = [[]]
-        for line in _body_lines(self.provenance, self.text, thread=True):
+        for line in self._lines(True):
             if groups[-1] and sum(len(x) + 1 for x in groups[-1]) + len(line) > _CHUNK:
                 groups.append([])
             groups[-1].append(line)
         return [
-            _wrap(
-                self.provenance,
-                heading if i == 0 else f"{heading or '…'} *(continued)*",
-                g,
-                thread=True,
-            )
+            self._wrap(heading if i == 0 else f"{heading or '…'} *(continued)*", g, True)
             for i, g in enumerate(groups)
         ]
 
@@ -155,7 +181,13 @@ def _blocks(sections: list[Section], why: list = ()) -> list[_Block]:
         for provenance in Provenance
         for block in [
             *(
-                _Block(provenance, s.title, s.text, s.place == "thread")
+                _Block(
+                    provenance,
+                    s.title,
+                    s.text,
+                    s.place == "thread",
+                    _formatted(s),
+                )
                 for s in sections
                 if s.provenance is provenance
             ),

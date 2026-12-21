@@ -45,7 +45,7 @@ Working against Discord from a laptop; not yet deployed. belt's caller code is w
 | Title and `via <caller>` | bold first line | caller writes the title; plain text only |
 | Mentions | on an ask, the channel's approvers are pinged at the end of the first line; a notice pings nobody | bot; nothing a caller writes can ping anyone |
 | Requester lines | one line of small print, each part marked *verified*, *client says* or *unverified* | caller supplies, bot marks |
-| `computed` sections | verbatim in a code block, under a bold title | caller, character for character |
+| `computed` sections | as `text`: verbatim in a code block, under a bold title. As `facts` or `rows`: formatted lines or bullets, with money in bold and identifiers as code spans | caller supplies the parts; the bot escapes and formats them |
 | `ratified` text | prose behind a quote bar, under the bot's label *approved earlier* | caller; Discord markdown allowed |
 | `fresh` text | in the embed under the message, in smaller type: prose behind a quote bar, under the bot's label *agent-written* | caller; Discord markdown allowed |
 | Status | the last block of the embed: status in bold, then who tapped and when, expiry, hash prefix, detail. The embed's edge is coloured | bot; the caller picks the status text and the colour |
@@ -53,7 +53,7 @@ Working against Discord from a laptop; not yet deployed. belt's caller code is w
 
 The message body is written once and never edited. A status change rewrites the embed, and the bot copies the agent-written text back from the message itself, so it still keeps no state.
 
-Text behind a quote bar can use bold, italics, lists and code spans. It cannot leave the quote: every line gets the bar, and code fences, headings, nested quotes and masked links are neutralised. So anything on a card that is neither in a code block nor behind a bar was written by the bot.
+Text behind a quote bar can use bold, italics, lists and code spans. It cannot leave the quote: every line gets the bar, and code fences, headings, nested quotes and masked links are neutralised. So a bar means a person or an agent wrote it, and anything without one came from code: the caller's computed content, escaped, or the bot's own labels.
 
 The footer colour is the caller's `tone`: `pending` (amber), `good` (green), `bad` (red), `warn` (orange) or `neutral` (grey). An ask starts as `pending`. A tap the bot could not deliver is `warn`. Everything else is whatever the caller answers, because a status is free text and only the caller knows whether "resumed" is good news.
 
