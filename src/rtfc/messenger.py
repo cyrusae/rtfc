@@ -48,13 +48,20 @@ class Messenger(Protocol):
         caller: str,
         request_id: str,
         content: str,
+        nonce: str,
+        reply_to: int | None,
         mention: list[int],
         aside: str | None,
         footer: Footer,
         tone: str,
         buttons: list[ButtonSpec],
         overflow: list[str],
-    ) -> Posted: ...
+    ) -> Posted:
+        """Post a card. Posting the same card again within a few minutes (same
+        nonce) returns the first one and posts nothing, so a caller whose request
+        timed out can retry. Raises MessageNotFound if reply_to is not one of
+        this caller's cards in this channel."""
+        ...
 
     async def edit(
         self,

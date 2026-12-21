@@ -77,6 +77,9 @@ class Card(BaseModel):
     requester: list[RequesterLine] = []
     sections: list[Section] = []
     expires_at: datetime | None = None
+    # Post as a reply to one of the caller's own cards in the same channel: a
+    # cancel under the plan it cancels, a new version under the one it replaces.
+    reply_to: Snowflake | None = None
 
 
 class Ask(Card):

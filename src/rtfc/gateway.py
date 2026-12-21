@@ -109,6 +109,8 @@ class Gateway(discord.Client):
         caller: str,
         request_id: str,
         content: str,
+        nonce: str,
+        reply_to: int | None,
         mention: list[int],
         aside: str | None,
         footer: Footer,
@@ -118,17 +120,32 @@ class Gateway(discord.Client):
     ) -> Posted:
         channel = self.get_partial_messageable(channel_id)
         kwargs = {"view": view} if (view := _view(buttons)) else {}
+        if reply_to is not None:
+            await self._own_card(channel_id, reply_to, caller)
+            kwargs["reference"] = discord.MessageReference(
+                message_id=reply_to, channel_id=channel_id, fail_if_not_exists=False
+            )
         message = await channel.send(
             content=content,
+            # discord.py asks Discord to enforce the nonce: a second message from
+            # the bot with the same one, within a few minutes, is not created and
+            # the first is returned instead.
+            nonce=nonce,
             # Only the approvers the bot chose can be pinged, whatever the text says.
             allowed_mentions=discord.AllowedMentions(
-                everyone=False, roles=False, users=[discord.Object(id=u) for u in mention]
+                everyone=False,
+                roles=False,
+                replied_user=False,
+                users=[discord.Object(id=u) for u in mention],
             ),
             embed=_embed(aside, footer, _owner_mark(caller, request_id), tone),
             **kwargs,
         )
         thread_id = None
-        if overflow:
+        if message.flags.has_thread:
+            # A retry of a card that already has its thread: do not post it twice.
+            thread_id = str(message.id)
+        elif overflow:
             try:
                 thread_id = await self._send_in_thread(channel_id, message.id, request_id, overflow)
             except Exception:

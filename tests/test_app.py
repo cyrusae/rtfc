@@ -151,3 +151,32 @@ def test_an_ask_pings_the_channels_approvers_and_a_notice_pings_nobody(
     client.post("/v1/notices", json=notice, headers=BELT)
     post = messenger.posts[-1]
     assert post["mention"] == [] and post["content"].split("\n")[0].endswith("via `belt`")
+
+
+def test_the_same_card_gets_the_same_nonce_and_a_different_one_does_not(
+    client, messenger, ask
+) -> None:
+    client.post("/v1/asks", json=ask, headers=BELT)
+    client.post("/v1/asks", json=ask, headers=BELT)  # a retry after a timeout
+    first, retry = (post["nonce"] for post in messenger.posts)
+    assert first == retry and len(first) == 25
+
+    changed = [
+        {**ask, "content_hash": "ffff" + "0" * 60},
+        {**ask, "why": [{"provenance": "fresh", "text": "A different reason."}]},
+        {**ask, "buttons": ask["buttons"][:1]},
+    ]
+    for body in changed:
+        client.post("/v1/asks", json=body, headers=BELT)
+    notice = {k: v for k, v in ask.items() if k not in ("why", "buttons")}
+    client.post("/v1/notices", json=notice, headers=BELT)  # same request, another kind
+    assert len({post["nonce"] for post in messenger.posts}) == 5
+
+
+def test_a_card_can_reply_to_one_of_the_callers_own(client, messenger, ask) -> None:
+    client.post("/v1/asks", json={**ask, "reply_to": "7001"}, headers=BELT)
+    assert messenger.posts[-1]["reply_to"] == 7001
+
+    messenger.missing = True  # the gateway says it is not this caller's card
+    response = client.post("/v1/asks", json={**ask, "reply_to": "42"}, headers=BELT)
+    assert response.status_code == 404

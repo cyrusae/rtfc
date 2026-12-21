@@ -147,3 +147,41 @@ def test_a_thread_is_started_only_when_there_is_none(config) -> None:
         assert run(config, lambda r: httpx.Response(200), body) == "7001"
         assert sent == ["one", "two"]
         assert started == ([] if exists else [(BELT_CHANNEL, 7001, "req-42 details")])
+
+
+def test_a_retried_card_that_has_its_thread_does_not_get_it_twice(config) -> None:
+    for has_thread in (False, True):
+        sent, threaded = [], []
+        existing = SimpleNamespace(id=7001, flags=SimpleNamespace(has_thread=has_thread))
+
+        async def send(sent=sent, existing=existing, **kwargs):
+            sent.append(kwargs)
+            return existing  # what Discord returns, new or deduplicated
+
+        async def in_thread(channel_id, message_id, request_id, messages, threaded=threaded):
+            threaded.append(messages)
+            return str(message_id)
+
+        async def body(gateway, send=send, in_thread=in_thread):
+            gateway.get_partial_messageable = lambda *a, **k: SimpleNamespace(send=send)
+            gateway._send_in_thread = in_thread
+            return await gateway.post(
+                BELT_CHANNEL,
+                caller="belt",
+                request_id="req-42",
+                content="body",
+                nonce="n" * 25,
+                reply_to=None,
+                mention=[APPROVER],
+                aside=None,
+                footer=Footer("pending", "`#9c1e0000`"),
+                tone="pending",
+                buttons=[],
+                overflow=["full text"],
+            )
+
+        posted = run(config, lambda r: httpx.Response(200), body)
+        assert posted.thread_id == "7001"
+        assert threaded == ([] if has_thread else [["full text"]])
+        assert sent[0]["nonce"] == "n" * 25
+        assert sent[0]["allowed_mentions"].replied_user is False

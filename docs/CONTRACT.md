@@ -53,10 +53,16 @@ Errors you should expect:
 | Status | Meaning |
 |---|---|
 | 401 | Unknown token |
-| 404 | No such card, or it is not one of yours |
+| 404 | No such card, or it is not one of yours (also for `reply_to`) |
 | 409 | You sent an ask but have no `tap_url` |
 | 422 | The body does not match the model, or the card's computed content does not fit |
 | 500 | Discord refused or was unreachable. Nothing is left half-posted: a card whose thread failed is removed. Retry. |
+
+## If a post times out, send it again
+
+You cannot tell a post that failed from one that worked but whose answer was lost. Send the same request again. If the first one did reach Discord, no second card is posted and you get the first card's `message_id` back; if it had a thread, the thread is not posted twice.
+
+This works for a few minutes after the first attempt, which is how long Discord remembers. It depends on the request being the same: same request ID, hash, text, status, buttons and `reply_to`. After that window a retry posts a second card, so do not retry from a queue hours later without checking.
 
 ## A card
 
@@ -93,6 +99,7 @@ Errors you should expect:
 | `why` | Required on an ask, at least one part; optional on a notice. Each part is `ratified` or `fresh`. |
 | `buttons` | 1–5 on an ask. `action` is 1–24 characters of `a-z`, `0-9`, `_` and is what you get back. |
 | `expires_at` | Optional. Shown on the card. The bot does not act on it. |
+| `reply_to` | Optional. The `message_id` of one of your own cards in the same channel; the new card is posted as a reply to it. Anything else gets a 404. |
 
 A notice also takes `status` (default `"notice"`) and `tone`.
 
@@ -195,9 +202,9 @@ Discord limits how often a message can be edited. If you update a total often, s
 
 **A plan with a standing stop button** (belt): one ask. On Approve, answer `approved` and return just the stop button. It stays on the card for as long as the plan runs.
 
-**A cancellation**: a notice, plus a status update on the original card so that it stops looking pending.
+**A cancellation**: a notice with `reply_to` set to the original card, plus a status update on that card so that it stops looking pending.
 
-**A new version of a request**: post a new ask with the new hash, and mark the old card `superseded` with its buttons removed. A tap that was already on its way carries the old hash prefix, and your check in step 2 above catches it.
+**A new version of a request**: post a new ask with the new hash and `reply_to` the old card, and mark the old card `superseded` with its buttons removed. A tap that was already on its way carries the old hash prefix, and your check in step 2 above catches it.
 
 **A protocol or grant**: an ask with the terms on the card and the full text placed in the thread. Once approved, post each use in the thread and keep the running total in the status. The card becomes the protocol's home.
 

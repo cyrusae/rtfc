@@ -2,6 +2,7 @@ import pytest
 
 from rtfc.config import Caller, Config
 from rtfc.contract import Posted
+from rtfc.messenger import MessageNotFound
 
 BELT_CHANNEL, FALLBACK_CHANNEL, APPROVER, STRANGER = 111, 999, 42, 43
 
@@ -20,6 +21,8 @@ class FakeMessenger:
         return self.is_ready
 
     async def post(self, channel_id, **kwargs) -> Posted:
+        if kwargs.get("reply_to") and getattr(self, "missing", False):
+            raise MessageNotFound(kwargs["reply_to"])
         self.posts.append({"channel_id": channel_id, **kwargs})
         return Posted(channel_id=str(channel_id), message_id=str(7000 + len(self.posts)))
 

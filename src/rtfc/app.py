@@ -6,6 +6,8 @@ stays off the internet-facing surface.
 """
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import signal
@@ -29,6 +31,7 @@ from .render import CardTooLong, render_card, render_footer, render_thread
 log = logging.getLogger(__name__)
 
 UNKNOWN_NOTICE_COOLDOWN_SECONDS = 60.0
+NONCE_CHARS = 25  # Discord's limit
 
 
 def _gateway_stopped(task: asyncio.Task) -> None:
@@ -126,12 +129,20 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
             count("too_long")
             raise HTTPException(422, str(error)) from error
         buttons = getattr(card, "buttons", [])
+        # The same card from the same caller gets the same nonce, which is what
+        # lets Discord recognise a retry. Anything the person would see differs it.
+        seen = [who.name, kind, card.request_id, card.content_hash, status, card.reply_to]
+        seen += [rendered.content, rendered.aside, *rendered.overflow]
+        seen += [f"{b.action}|{b.label}|{b.style}" for b in buttons]
+        nonce = hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:NONCE_CHARS]
         try:
             posted = await request.app.state.messenger.post(
                 channel,
                 caller=who.name,
                 request_id=card.request_id,
                 content=rendered.content,
+                nonce=nonce,
+                reply_to=int(card.reply_to) if card.reply_to else None,
                 mention=mention,
                 aside=rendered.aside,
                 footer=render_footer(
@@ -141,6 +152,9 @@ def create_app(config: Config | None = None, messenger: Messenger | None = None)
                 buttons=button_specs(who.name, card.request_id, card.content_hash, buttons),
                 overflow=rendered.overflow,
             )
+        except MessageNotFound as error:
+            count("reply_not_found")
+            raise HTTPException(404, "reply_to is not one of this caller's cards here") from error
         except Exception:
             count("discord_error")
             raise
