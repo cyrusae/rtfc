@@ -6,7 +6,7 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-Working against Discord from a laptop; not yet deployed, and nothing real calls it.
+Working against Discord from a laptop; not yet deployed. belt's caller code is written, and the two have not yet been run together.
 
 | | State |
 | --- | --- |
@@ -15,7 +15,7 @@ Working against Discord from a laptop; not yet deployed, and nothing real calls 
 | Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
 | Telemetry | Emits locally. Nothing has reached Alloy, Tempo or Prometheus: the homelab was offline. |
 | Deployment | Dev manifests and a Skaffold config exist and are unrun. No Flux entry in cyrusae/infra yet. |
-| Callers | None. belt's side is not written and the homelab gate does not exist. |
+| Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. It has not been run against rtfc yet. The homelab gate does not exist. |
 
 **If you are writing a caller, read [docs/CONTRACT.md](docs/CONTRACT.md).**
 
@@ -207,7 +207,7 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 
 ## Next
 
-1. A first real caller. The gate page's second experiment, `request_noop(note)`, exercises the whole contract with nothing at stake. belt's side is the `/approvals/taps` endpoint and a small client for the four calls.
+1. A first end-to-end trial with belt: both on a laptop, rtfc on port 8100 with `[callers.belt] tap_url` pointing at belt on port 8000. After that, the gate page's `request_noop(note)` experiment as a second caller.
 2. With the homelab back: `skaffold dev`, check the metric names in Prometheus, and look at one trace in Grafana, which is the last item of the telemetry plan's definition of done.
 3. Launch on Flux: an `apps/rtfc` in cyrusae/infra that includes `components/otel`, SealedSecrets for the tokens, and `k8s/prometheusrule.yaml` moved over.
 4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
