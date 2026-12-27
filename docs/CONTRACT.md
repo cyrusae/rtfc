@@ -1,6 +1,6 @@
 # Calling rtfc
 
-What a service needs to know to ask a person for approval through rtfc. belt and the homelab gate are the intended callers; anything else that can make and receive HTTP requests can be one.
+What a service needs to know to ask a person for approval through rtfc. belt and the homelab gate are the intended callers, and taisks is a shelved prototype that may come back as a third; anything else that can make and receive HTTP requests can be one.
 
 The exact request and response shapes are the pydantic models in `src/rtfc/contract.py`. A running bot serves them as OpenAPI at `/docs` and `/openapi.json`. This page explains what they mean and what the bot expects of you.
 

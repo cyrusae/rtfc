@@ -6,7 +6,7 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-Working against Discord from a laptop; not yet deployed. belt's caller code is written, and the two have not yet been run together.
+Working against Discord from a laptop; not yet deployed. belt has been run against it end to end on a laptop.
 
 | | State |
 | --- | --- |
@@ -15,7 +15,7 @@ Working against Discord from a laptop; not yet deployed. belt's caller code is w
 | Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
 | Telemetry | Emits locally. Nothing has reached Alloy, Tempo or Prometheus: the homelab was offline. |
 | Deployment | Dev manifests and a Skaffold config exist and are unrun. No Flux entry in cyrusae/infra yet. |
-| Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. It has not been run against rtfc yet. The homelab gate does not exist. |
+| Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. The two were run together on a laptop on 2026-12-21: a plan ask, a cancel and a reply notice all showed up as expected. The homelab gate does not exist. taisks, a prototype third caller, was run against rtfc by its author on 2026-12-26 and then shelved; it is listed here as a prospective caller in case it is revived, and nothing in the bot is specific to it. |
 
 **If you are writing a caller, read [docs/CONTRACT.md](docs/CONTRACT.md).**
 
@@ -114,9 +114,10 @@ These were picked while building and are cheap to change. The Notion pages liste
 - **The card is a message plus one embed.** The message body is never edited. A status change rewrites the embed, carrying the agent-written text over from the message itself. The embed's small print holds `caller · request_id`, which is how the bot refuses to let one caller edit another's card.
 - **Statuses are free text from the caller**, not an enum. belt and the gate have different ones. The footer colour is a separate field with five fixed values.
 - **Markdown in ratified and agent-written text** is allowed, contained as described above. The design pages do not say either way; the alternative is to show it all as literal text.
-- **Hash prefix:** 12 characters travel in the button, 8 are shown on the card (the sketches show 4).
+- **Hash prefix:** 12 characters travel in the button, 8 are shown on the card (the sketches show 4). Settled at 8 on 2026-12-26.
 - **Retries:** posting the same card again within a few minutes returns the first card and posts nothing. The bot gives Discord a nonce derived from everything the person would see, and Discord does the remembering, so the bot still keeps no state. Checked against Discord on 2026-12-21, with and without a thread.
 - **Replies:** a card can be posted as a reply to one of the caller's own cards (`reply_to`).
+- **One Discord application** for development and production, by choice. The cost is that only one copy of the bot may be connected at a time: Discord sends every tap to every connected copy, so a laptop copy running alongside the cluster's would each forward the tap, and the card would show whichever answered last. Stop one before starting the other.
 - **Unknown credentials:** rejected with a 401, and the notice in the fallback channel is limited to one a minute.
 - **A channel with no approvers listed has none.** A caller with no `tap_url` can post notices and cannot ask.
 - **The bot does not know about grants or bundles.** A grant card is composed by the caller: the running total is a status update, each lot is a thread post, and a standing button stays because the caller keeps returning it. Bundling a burst into one ask is the caller's job too: holding asks back would mean per-request state and a delay on every ask, a button names one request and one hash, and only the caller can write the summary line and hash the bundle as a whole. A caller updating a total often should coalesce to one edit every few seconds, because Discord rate-limits edits.
@@ -207,7 +208,7 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 
 ## Next
 
-1. A first end-to-end trial with belt: both on a laptop, rtfc on port 8100 with `[callers.belt] tap_url` pointing at belt on port 8000. After that, the gate page's `request_noop(note)` experiment as a second caller.
+1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
 2. With the homelab back: `skaffold dev`, check the metric names in Prometheus, and look at one trace in Grafana, which is the last item of the telemetry plan's definition of done.
 3. Launch on Flux: an `apps/rtfc` in cyrusae/infra that includes `components/otel`, SealedSecrets for the tokens, and `k8s/prometheusrule.yaml` moved over.
 4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
