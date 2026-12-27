@@ -1,6 +1,12 @@
 # The bot's only persistent state: callers, channels, approvers.
-# Replace the zero IDs with real Discord IDs before deploying. Tokens are not
-# here; they come from the rtfc-secrets Secret (k8s/secret.example.yaml).
+# Example only; not applied by Skaffold, which would otherwise overwrite real
+# IDs with these zeros. Put the real config in k8s/config.local.toml
+# (git-ignored) and load it:
+#   kubectl -n rtfc-dev create configmap rtfc-config \
+#     --from-file=config.toml=k8s/config.local.toml \
+#     --dry-run=client -o yaml | kubectl apply -f -
+# Tokens are not here; they come from the rtfc-secrets Secret
+# (k8s/secret.example.yaml).
 apiVersion: v1
 kind: ConfigMap
 metadata:

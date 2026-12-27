@@ -6,15 +6,15 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-Working against Discord from a laptop; not yet deployed. belt has been run against it end to end on a laptop.
+Working against Discord from a laptop and, since 2026-12-27, from the homelab's `rtfc-dev` namespace by Skaffold. No Flux launch yet. belt has been run against it end to end on a laptop.
 
 | | State |
 | --- | --- |
 | HTTP contract, config, card layout, tap handling | Written, with tests (`uv run pytest`) |
 | Discord side (`src/rtfc/gateway.py`) | Run against Discord on 2026-12-18 with a stand-in caller. Posting, status updates, threads, overflow, approver pings and taps all worked, including a tap after a restart, a tap on an out-of-date card and a tap while the caller was down. Its logic also has tests against stand-in objects. |
 | Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
-| Telemetry | Emits locally. Nothing has reached Alloy, Tempo or Prometheus: the homelab was offline. |
-| Deployment | Dev manifests and a Skaffold config exist and are unrun. No Flux entry in cyrusae/infra yet. |
+| Telemetry | Checked on the cluster on 2026-12-27: metrics in Prometheus under the names listed below, a request trace in Tempo, and the log line in Loki carrying the same trace ID. Tap spans and tap metrics have not been seen there yet. |
+| Deployment | `skaffold run` builds, deploys and comes up ready in `rtfc-dev`. No Flux entry in cyrusae/infra yet. |
 | Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. The two were run together on a laptop on 2026-12-21: a plan ask, a cancel and a reply notice all showed up as expected. The homelab gate does not exist. taisks, a prototype third caller, was run against rtfc by its author on 2026-12-26 and then shelved; it is listed here as a prospective caller in case it is revived, and nothing in the bot is specific to it. |
 
 **If you are writing a caller, read [docs/CONTRACT.md](docs/CONTRACT.md).**
@@ -137,7 +137,7 @@ Card text does go in the log, in full. Each thing the bot shows or is told is on
 | `status_updated` | `status`, `detail`, `buttons` |
 | `tap` | `action`, `user_name`, `outcome`, and the caller's answer: `status`, `detail` |
 
-So Loki holds what you were shown and what you tapped, for as long as Loki keeps logs. It is a debugging record, not the approval record; that stays with the caller. In Grafana: `{namespace="rtfc"} | json | event="card_posted"`.
+So Loki holds what you were shown and what you tapped, for as long as Loki keeps logs. It is a debugging record, not the approval record; that stays with the caller. In Grafana: `{namespace="rtfc-dev"} | json | event="card_posted"` (the namespace is whichever one the bot runs in).
 
 ### What it emits
 
@@ -159,9 +159,15 @@ A tap's trace and the ask's trace are separate, because the bot keeps no per-req
 
 `k8s/prometheusrule.yaml` has four: the gateway disconnected for 5 minutes, nothing reported for 15 minutes, a tap that did not reach its caller, and a request with an unknown credential. They filter on `deployment.environment.name=prod`, and Skaffold does not apply the file; it moves to cyrusae/infra with the Flux launch.
 
-### Not checked yet
+### What has been checked
 
-Verified locally: the app run under `opentelemetry-instrument` with console exporters and a fake Discord layer, and the image built and started with Docker on the laptop. With the homelab offline, nothing has been sent to Alloy, and the Prometheus names above are the expected translation, not names read back from Prometheus. The only Discord span seen so far is the login call, made with a deliberately bad token.
+On the cluster, 2026-12-27, from the `rtfc-dev` pod: one notice, one thread post and one status update.
+
+- Prometheus has `rtfc_gateway_connected`, `rtfc_cards_posted_total`, `rtfc_status_updates_total`, `rtfc_thread_posts_total` and the `http_server_*` family, all with `job="rtfc"`, `deployment_environment_name` and the `k8s_*` labels the alert rules filter on.
+- Tempo has the request's trace: `POST /v1/notices` with the call to Discord under it, and the `k8s.*` attributes Alloy adds.
+- Loki has the `card_posted` line with the same trace ID.
+
+Not seen there yet: `rtfc_taps_total`, `rtfc_tap_forward_duration_seconds`, `rtfc_auth_rejected_total` and the `rtfc.tap` spans, because nobody has tapped a card posted from the cluster or sent a bad credential. Those names are still the expected translation. The alert rules have never been loaded.
 
 If the gateway stops for a reason a retry will not fix (a bad token, say), rtfc logs the error and exits, so the pod restarts visibly instead of sitting there not ready.
 
@@ -192,7 +198,19 @@ OTEL_SERVICE_NAME=rtfc OTEL_TRACES_EXPORTER=console OTEL_METRICS_EXPORTER=consol
   uv run --env-file .env --extra otel opentelemetry-instrument uvicorn rtfc.app:create_app --factory --port 8000
 ```
 
-On the cluster, `skaffold dev` works as in belt (same builder and registry; see belt's README for the one-time setup). Before the first run, put real IDs in `k8s/config.yaml` and create the `rtfc-secrets` Secret as shown in `k8s/secret.example.yaml`. Run one replica only: two gateway connections would each handle every tap.
+On the cluster, `skaffold dev` works as in belt (same builder and registry; see belt's README for the one-time setup). Skaffold does not apply the config or the secret, because one holds your server's IDs and the other holds tokens. Before the first run, make both by hand:
+
+```sh
+kubectl apply -f k8s/namespace.yaml
+# k8s/config.local.toml is git-ignored: the config.toml inside k8s/config.example.yaml with real IDs
+kubectl -n rtfc-dev create configmap rtfc-config --from-file=config.toml=k8s/config.local.toml
+# as in k8s/secret.example.yaml; values must not carry the quotes a .env file may have
+kubectl -n rtfc-dev create secret generic rtfc-secrets --from-literal=DISCORD_TOKEN=... ...
+```
+
+The service is forwarded to `localhost:8000` by `skaffold dev`; after `skaffold run`, use `kubectl -n rtfc-dev port-forward svc/rtfc 8000`. Neither restarts the pod when the config or secret changes: `kubectl -n rtfc-dev rollout restart deploy/rtfc`.
+
+Run one replica only, and stop any laptop copy first: two gateway connections would each handle every tap.
 
 ### Trying it against Discord without a real caller
 
@@ -209,6 +227,6 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 ## Next
 
 1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
-2. With the homelab back: `skaffold dev`, check the metric names in Prometheus, and look at one trace in Grafana, which is the last item of the telemetry plan's definition of done.
+2. Tap a card posted from the cluster and read the tap's trace and metrics back, which finishes the telemetry check (the rest was done on 2026-12-27).
 3. Launch on Flux: an `apps/rtfc` in cyrusae/infra that includes `components/otel`, SealedSecrets for the tokens, and `k8s/prometheusrule.yaml` moved over.
 4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
