@@ -228,5 +228,5 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 
 1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
 2. Tap a card posted from the cluster and read the tap's trace and metrics back, which finishes the telemetry check (the rest was done on 2026-12-27).
-3. Launch on Flux: an `apps/rtfc` in cyrusae/infra that includes `components/otel`, SealedSecrets for the tokens, and `k8s/prometheusrule.yaml` moved over.
+3. Launch on Flux: cyrusae/infra pull request 67 adds `apps/rtfc` (namespace `rtfc`, `components/otel`, sealed tokens and config, a NetworkPolicy admitting only callers' namespaces, and a copy of `k8s/prometheusrule.yaml`). Remove the `rtfc-dev` copy before merging it. Once merged, the copy of the alert rules here can go.
 4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
