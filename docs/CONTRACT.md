@@ -186,11 +186,11 @@ When an approver taps a button, the bot POSTs this to your `tap_url`:
   "request_id": "req-42",
   "hash_prefix": "9c1e4f000000",
   "action": "approve_once",
-  "user_id": "247248664425136128",
+  "user_id": "333333333333333333",
   "user_name": "Cyrus",
   "tapped_at": "2026-12-18T15:58:03.120Z",
   "channel_id": "222222222222222222",
-  "message_id": "1583624557942800566"
+  "message_id": "444444444444444444"
 }
 ```
 
