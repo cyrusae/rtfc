@@ -36,6 +36,15 @@ tap_token_env = "RTFC_TAP_TOKEN_BELT"  # the bot presents this to you
 - Check the bearer token on every tap you receive. It is the only thing that says the tap came from the bot.
 - Both directions are plain HTTP inside the cluster. The bot has no Ingress.
 
+## Where it runs
+
+- **Address:** `http://rtfc.rtfc.svc:8000`, from inside the cluster only. There is no Ingress.
+- **Managed by Flux** from cyrusae/infra `apps/rtfc`. Its README there has the steps for releasing a version, changing the config and changing a token.
+- **A caller's namespace must be let in.** A NetworkPolicy admits only the namespaces of known callers and lets the bot reach only those namespaces on port 8000 for taps. A caller with its own NetworkPolicy has to allow the `rtfc` namespace in both directions too.
+- **Adding a caller takes three changes** in infra `apps/rtfc`: an entry in the sealed config, its two tokens in the sealed tokens, and its namespace in the NetworkPolicy.
+- **A development copy of a caller is its own caller**, with its own name and tokens, as `belt-dev` is. It uses the same bot.
+- **Only one copy of the bot may be connected.** Development and production share one Discord application, and Discord sends every tap to every connected copy. Stop the production copy before starting another.
+
 ## The calls
 
 | Call | What it does | Returns |
