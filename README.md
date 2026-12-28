@@ -231,5 +231,9 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 ## Next
 
 1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
-2. Add the production belt and the gate as callers when they exist: cyrusae/infra `apps/rtfc/README.md`, "Adding a caller".
+2. Add the gate as a caller when it exists: cyrusae/infra `apps/rtfc/README.md`, "Adding a caller". (Production belt became a caller on 2026-12-28, with its own channel; belt's dev copy keeps the older one.)
 3. Decide whether callers and the bot need more than bearer tokens and the NetworkPolicy between them.
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).

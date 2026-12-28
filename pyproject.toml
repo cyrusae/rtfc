@@ -3,6 +3,8 @@ name = "rtfc"
 version = "0.0.1"
 description = "Discord approval bot: posts ask and notice cards for calling services and relays taps back."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Cyrus", email = "86699936+cyrusae@users.noreply.github.com" }
 ]
