@@ -6,7 +6,7 @@ The design lives in Notion under Homelab: "Approval bot (the asker)", "Homelab a
 
 ## Status
 
-Working against Discord from a laptop and, since 2026-12-27, from the homelab's `rtfc-dev` namespace by Skaffold. No Flux launch yet. belt has been run against it end to end on a laptop.
+Running on the homelab under Flux since 2026-12-27 (namespace `rtfc`, from cyrusae/infra `apps/rtfc`), with belt's dev copy as its first caller there.
 
 | | State |
 | --- | --- |
@@ -14,7 +14,7 @@ Working against Discord from a laptop and, since 2026-12-27, from the homelab's 
 | Discord side (`src/rtfc/gateway.py`) | Run against Discord on 2026-12-18 with a stand-in caller. Posting, status updates, threads, overflow, approver pings and taps all worked, including a tap after a restart, a tap on an out-of-date card and a tap while the caller was down. Its logic also has tests against stand-in objects. |
 | Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
 | Telemetry | Checked on the cluster on 2026-12-27: metrics in Prometheus under the names listed below, a request trace in Tempo, and the log line in Loki carrying the same trace ID. Tap spans and tap metrics followed the same day, from belt's dev copy. |
-| Deployment | `skaffold run` builds, deploys and comes up ready in `rtfc-dev`. No Flux entry in cyrusae/infra yet. |
+| Deployment | Launched on Flux on 2026-12-27: callers reach it at `http://rtfc.rtfc.svc:8000`, and a NetworkPolicy admits only callers' namespaces. Releasing, the sealed config and tokens, and adding a caller are in cyrusae/infra `apps/rtfc/README.md`. `skaffold run` into `rtfc-dev` also works, but only with the Flux copy stopped. |
 | Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. The two were run together on a laptop on 2026-12-21: a plan ask, a cancel and a reply notice all showed up as expected. The homelab gate does not exist. taisks, a prototype third caller, was run against rtfc by its author on 2026-12-26 and then shelved; it is listed here as a prospective caller in case it is revived, and nothing in the bot is specific to it. |
 
 **If you are writing a caller, read [docs/CONTRACT.md](docs/CONTRACT.md).**
@@ -157,7 +157,7 @@ A tap's trace and the ask's trace are separate, because the bot keeps no per-req
 
 ### Alerts
 
-`k8s/prometheusrule.yaml` has four: the gateway disconnected for 5 minutes, nothing reported for 15 minutes, a tap that did not reach its caller, and a request with an unknown credential. They filter on `deployment.environment.name=prod`, and Skaffold does not apply the file; it moves to cyrusae/infra with the Flux launch.
+Four, in cyrusae/infra `apps/rtfc/prometheusrule.yaml`: the gateway disconnected for 5 minutes, nothing reported for 15 minutes, a tap that did not reach its caller, and a request with an unknown credential. They filter on `deployment.environment.name=prod`, so a Skaffold run in `rtfc-dev` pages nobody.
 
 ### What has been checked
 
@@ -169,7 +169,9 @@ On the cluster, 2026-12-27, from the `rtfc-dev` pod: one notice, one thread post
 
 Later the same day belt's dev copy (`belt-dev`) posted two asks through it and both were approved from Discord: `rtfc_taps_total` and `rtfc_tap_forward_duration_seconds` appeared with `outcome="delivered"`, and Tempo has the `rtfc.tap` trace with `rtfc.tap.forward` and the calls to Discord under it. belt's own spans were not in that trace, so the join through `traceparent` is unconfirmed.
 
-Not seen there yet: `rtfc_auth_rejected_total`, because nothing has sent a bad credential. The alert rules have never been loaded.
+After the Flux launch the same evening, the alert rules loaded and evaluate cleanly, and belt's dev copy posted an ask through the production bot that was approved from Discord and delivered.
+
+Not seen yet: `rtfc_auth_rejected_total`, because nothing has sent a bad credential, and any of the alerts firing.
 
 If the gateway stops for a reason a retry will not fix (a bad token, say), rtfc logs the error and exits, so the pod restarts visibly instead of sitting there not ready.
 
@@ -229,5 +231,5 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 ## Next
 
 1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
-2. Launch on Flux: cyrusae/infra pull request 67 adds `apps/rtfc` (namespace `rtfc`, `components/otel`, sealed tokens and config, a NetworkPolicy admitting only callers' namespaces, and a copy of `k8s/prometheusrule.yaml`). Remove the `rtfc-dev` copy before merging it. Once merged, the copy of the alert rules here can go.
-3. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
+2. Add the production belt and the gate as callers when they exist: cyrusae/infra `apps/rtfc/README.md`, "Adding a caller".
+3. Decide whether callers and the bot need more than bearer tokens and the NetworkPolicy between them.
