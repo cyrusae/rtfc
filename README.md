@@ -13,7 +13,7 @@ Working against Discord from a laptop and, since 2026-12-27, from the homelab's 
 | HTTP contract, config, card layout, tap handling | Written, with tests (`uv run pytest`) |
 | Discord side (`src/rtfc/gateway.py`) | Run against Discord on 2026-12-18 with a stand-in caller. Posting, status updates, threads, overflow, approver pings and taps all worked, including a tap after a restart, a tap on an out-of-date card and a tap while the caller was down. Its logic also has tests against stand-in objects. |
 | Not yet tried | A tap from someone who is not an approver, against Discord. A thread reopening after Discord archives it. |
-| Telemetry | Checked on the cluster on 2026-12-27: metrics in Prometheus under the names listed below, a request trace in Tempo, and the log line in Loki carrying the same trace ID. Tap spans and tap metrics have not been seen there yet. |
+| Telemetry | Checked on the cluster on 2026-12-27: metrics in Prometheus under the names listed below, a request trace in Tempo, and the log line in Loki carrying the same trace ID. Tap spans and tap metrics followed the same day, from belt's dev copy. |
 | Deployment | `skaffold run` builds, deploys and comes up ready in `rtfc-dev`. No Flux entry in cyrusae/infra yet. |
 | Callers | belt's side exists (cyrusae/belt, pull request 2, written against rtfc at `c808720`): asks for plans and protocol registrations, cancel notices as replies, status updates, and a tap endpoint at `/approvals/taps`. The two were run together on a laptop on 2026-12-21: a plan ask, a cancel and a reply notice all showed up as expected. The homelab gate does not exist. taisks, a prototype third caller, was run against rtfc by its author on 2026-12-26 and then shelved; it is listed here as a prospective caller in case it is revived, and nothing in the bot is specific to it. |
 
@@ -167,7 +167,9 @@ On the cluster, 2026-12-27, from the `rtfc-dev` pod: one notice, one thread post
 - Tempo has the request's trace: `POST /v1/notices` with the call to Discord under it, and the `k8s.*` attributes Alloy adds.
 - Loki has the `card_posted` line with the same trace ID.
 
-Not seen there yet: `rtfc_taps_total`, `rtfc_tap_forward_duration_seconds`, `rtfc_auth_rejected_total` and the `rtfc.tap` spans, because nobody has tapped a card posted from the cluster or sent a bad credential. Those names are still the expected translation. The alert rules have never been loaded.
+Later the same day belt's dev copy (`belt-dev`) posted two asks through it and both were approved from Discord: `rtfc_taps_total` and `rtfc_tap_forward_duration_seconds` appeared with `outcome="delivered"`, and Tempo has the `rtfc.tap` trace with `rtfc.tap.forward` and the calls to Discord under it. belt's own spans were not in that trace, so the join through `traceparent` is unconfirmed.
+
+Not seen there yet: `rtfc_auth_rejected_total`, because nothing has sent a bad credential. The alert rules have never been loaded.
 
 If the gateway stops for a reason a retry will not fix (a bad token, say), rtfc logs the error and exits, so the pod restarts visibly instead of sitting there not ready.
 
@@ -227,6 +229,5 @@ Each ask pings the channel's approvers. On macOS the bot verifies Discord's cert
 ## Next
 
 1. The gate page's `request_noop(note)` experiment as a second caller. (The first trial with belt is done: both on a laptop, rtfc on port 8100 and belt on 8010.)
-2. Tap a card posted from the cluster and read the tap's trace and metrics back, which finishes the telemetry check (the rest was done on 2026-12-27).
-3. Launch on Flux: cyrusae/infra pull request 67 adds `apps/rtfc` (namespace `rtfc`, `components/otel`, sealed tokens and config, a NetworkPolicy admitting only callers' namespaces, and a copy of `k8s/prometheusrule.yaml`). Remove the `rtfc-dev` copy before merging it. Once merged, the copy of the alert rules here can go.
-4. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
+2. Launch on Flux: cyrusae/infra pull request 67 adds `apps/rtfc` (namespace `rtfc`, `components/otel`, sealed tokens and config, a NetworkPolicy admitting only callers' namespaces, and a copy of `k8s/prometheusrule.yaml`). Remove the `rtfc-dev` copy before merging it. Once merged, the copy of the alert rules here can go.
+3. Decide whether callers and the bot need more than bearer tokens between them (a NetworkPolicy, at least).
