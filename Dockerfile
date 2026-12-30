@@ -8,7 +8,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
 
 WORKDIR /app
 # Dependencies first, so code edits reuse this layer from the builder's cache.
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --extra otel --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev --extra otel
